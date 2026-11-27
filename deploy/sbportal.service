@@ -1,0 +1,22 @@
+[Unit]
+Description=Scuttlebutt Portal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sbportal
+Group=sbportal
+WorkingDirectory=/opt/sbportal
+EnvironmentFile=/opt/sbportal/.env
+# deadlines, reminders and the morning digests are in India time
+Environment=TZ=Asia/Kolkata
+# One process only: the background jobs (events, WhatsApp, maps) run inside it
+ExecStart=/opt/sbportal/.venv/bin/python app.py --no-browser
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/sbportal
+
+[Install]
+WantedBy=multi-user.target

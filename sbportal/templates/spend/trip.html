@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ t.city or 'Trip' }} · Trips & spend{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="hint" href="/spend">← Trips & spend</a>
+    <h1>{{ t.city or 'Trip' }}</h1>
+    <div class="sub">{{ t.start_date|fdate('%d %b %Y') }}{% if t.end_date and t.end_date != t.start_date %} – {{ t.end_date|fdate('%d %b %Y') }}{% endif %}
+      · {{ t.people|map(attribute='full_name')|join(', ') or 'nobody set' }}</div></div>
+  <div class="actions">
+    {% if user.is_admin or t.created_by_id == user.id %}<form method="post" action="/spend/trips/{{ t.id }}/delete" class="inline" data-confirm="Delete this trip?"><button class="btn ghost">Delete trip</button></form>{% endif %}
+  </div>
+</div>
+
+<div class="lib-stats">
+  <div class="lib-stat plain"><span>Trip total</span><b>{{ t.total|rupees }}</b></div>
+  {% for ti in t.ideas %}<div class="lib-stat plain"><span>{{ ti.project.title if ti.project else '?' }}</span><b>{{ split.get(ti.project_id, 0)|rupees }}</b>
+    <em class="muted">{{ '%.0f'|format(ti.weight / total_w * 100) }}% of the trip</em></div>{% endfor %}
+  {% if split.get(None) %}<div class="lib-stat plain"><span>Not tied to an idea</span><b>{{ split[None]|rupees }}</b><em class="muted">tick its ideas below</em></div>{% endif %}
+</div>
+
+<div class="card">
+  <form method="post" action="/spend/trips/{{ t.id }}/edit">
+    <div class="form-grid3">
+      <div class="field"><label>City</label><input type="text" name="city" value="{{ t.city or '' }}"></div>
+      <div class="field"><label>From</label><input type="date" name="start_date" value="{{ t.start_date.isoformat() if t.start_date else '' }}"></div>
+      <div class="field"><label>To</label><input type="date" name="end_date" value="{{ t.end_date.isoformat() if t.end_date else '' }}"></div>
+    </div>
+    <div class="field"><label>For which ideas</label>
+      <div>{% set on = t.ideas|map(attribute='project_id')|list %}{% for p in ideas %}<label class="check" style="margin-right:12px"><input type="checkbox" name="ideas" value="{{ p.id }}" {{ 'checked' if p.id in on }}> {{ p.title }}</label>{% endfor %}</div></div>
+    <div class="field"><label>Who went</label>
+      <div>{% for u in team %}<label class="check" style="margin-right:12px"><input type="checkbox" name="people" value="{{ u.id }}" {{ 'checked' if u in t.people }}> {{ u.full_name }}</label>{% endfor %}</div></div>
+    <div class="spend-amounts">
+      {% for c in cats %}<div class="field"><label>{{ c }} ₹</label><input type="number" name="amt_{{ c }}" min="0" step="any" value="{{ '%g'|format(a[c]) if a.get(c) else '' }}"></div>{% endfor %}
+    </div>
+    {% if t.ideas|length > 1 %}
+    <details style="margin:4px 0 12px"><summary class="hint">Split unevenly (e.g. by days spent)</summary>
+      <div style="margin-top:8px">{% for ti in t.ideas %}
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><span style="min-width:180px">{{ ti.project.title if ti.project else '?' }}</span>
+          <input type="number" name="weight_{{ ti.project_id }}" value="{{ '%g'|format(ti.weight) }}" step="any" min="0" style="width:80px">
+          <small class="muted">{{ '%.0f'|format(ti.weight / total_w * 100) }}%</small></div>{% endfor %}
+        <div class="hint">1 each = equal. Put days (2 and 1) or any ratio.</div></div></details>
+    {% endif %}
+    <button class="btn primary">Save</button>
+  </form>
+</div>
+{% endblock %}

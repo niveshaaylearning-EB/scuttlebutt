@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, pill, avatars %}
+{% block title %}{{ e.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ e.name }}</h1>
+    <div class="sub">{{ pill(e.status) }} {% if e.event_type %}<span class="tag">{{ e.event_type }}</span>{% endif %} {{ e|daterange or e.date_text or 'Dates to be confirmed' }} · {{ e.city or '' }}</div></div>
+  <div class="actions">
+    {% if outlook_on %}<form method="post" action="/events/{{ e.id }}/outlook" class="inline"><button class="btn">{{ 'Update in Outlook' if e.outlook_ids.get(user.id|string) else 'Add to my Outlook' }}</button></form>{% endif %}
+    <a class="btn" href="/events/{{ e.id }}/ics">Add to calendar (.ics)</a>
+  </div>
+</div>
+
+<div class="split">
+  <div class="stack">
+    <div class="card">
+      <dl class="kv">
+        <dt>Dates</dt><dd>{{ e|daterange or '—' }}{% if e.date_text and not e.start_date %} ({{ e.date_text }}){% endif %}</dd>
+        <dt>Venue</dt><dd>{{ e.venue or '—' }}</dd>
+        <dt>City / state</dt><dd>{{ e.city or '—' }}{% if e.state %}, {{ e.state }}{% endif %}{% if e.country and e.country != 'India' %}, <b>{{ e.country }}</b>{% endif %}</dd>
+        {% if e.register_url %}<dt>Register</dt><dd>{{ e.register_url|linkify }}</dd>{% endif %}
+        <dt>Sectors</dt><dd>{% for s in e.sector_list %}<a class="schip sm" href="/events?sector={{ s|urlencode }}">{{ s }}</a>{% else %}—{% endfor %}</dd>
+        {% if e.industry %}<dt>Industry</dt><dd>{{ e.industry }}</dd>{% endif %}
+        <dt>Website</dt><dd>{% if e.url %}{{ e.url|linkify }}{% elif e.source_url %}<a href="{{ e.source_url }}" target="_blank" rel="noopener">Event page</a> <small class="muted">(own website not found yet)</small>{% else %}—{% endif %}</dd>
+        <dt>Exhibitor list</dt><dd>{{ e.exhibitor_url|linkify if e.exhibitor_url else '—' }}</dd>
+        <dt>Organiser</dt><dd>{{ e.organiser or '—' }}</dd>
+        {% if e.badge_number %}<dt>Badge no.</dt><dd>{{ e.badge_number }}</dd>{% endif %}
+        {% if e.hidden_reason %}<dt>Hidden</dt><dd><small>by {{ e.hidden_reason }}</small></dd>{% endif %}
+      </dl>
+      {% if e.description %}<hr><div>{{ e.description|nl2br }}</div>{% endif %}
+      {% if e.notes %}<hr><div>{{ e.notes|nl2br }}</div>{% endif %}
+      {% if e.venue or e.city %}<hr><a href="https://www.google.com/maps/search/?api=1&query={{ ((e.venue or '') ~ ' ' ~ (e.city or ''))|urlencode }}" target="_blank" rel="noopener">Open venue in Google Maps</a>{% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>People met at this event ({{ met|length }})</h2><a class="btn sm" href="/contacts/new">+ Contact</a></div>
+      {% for m in met %}<div class="list-compact"><li><a href="/contacts/{{ m.contact.id }}">{{ m.contact.name }}</a><small class="muted">{{ m.contact.organisation or '' }}</small></li></div>
+      {% else %}<p class="muted">When you add a contact or meeting, choose this event under "At event" and it shows up here.</p>{% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>Edit</h2>
+      <form method="post" action="/events/{{ e.id }}/edit">
+        <div class="form-grid">
+          <div class="field full"><label>Name</label><input type="text" name="name" value="{{ e.name }}"></div>
+          <div class="field"><label>Industry</label><input type="text" name="industry" value="{{ e.industry or '' }}"></div>
+          <div class="field"><label>Type</label><select name="event_type">{{ options(cfg.EVENT_TYPES, e.event_type, '—') }}</select></div>
+          <div class="field"><label>Start</label><input type="date" name="start_date" value="{{ e.start_date.isoformat() if e.start_date else '' }}"></div>
+          <div class="field"><label>End</label><input type="date" name="end_date" value="{{ e.end_date.isoformat() if e.end_date else '' }}"></div>
+          <div class="field"><label>Venue</label><input type="text" name="venue" value="{{ e.venue or '' }}"></div>
+          <div class="field"><label>City</label><input type="text" name="city" value="{{ e.city or '' }}"></div>
+          <div class="field"><label>Website</label><input type="text" name="url" value="{{ e.url or '' }}"></div>
+          <div class="field"><label>Exhibitor list</label><input type="text" name="exhibitor_url" value="{{ e.exhibitor_url or '' }}"></div>
+          <div class="field"><label>Organiser</label><input type="text" name="organiser" value="{{ e.organiser or '' }}"></div>
+          <div class="field"><label>Badge number</label><input type="text" name="badge_number" value="{{ e.badge_number or '' }}"></div>
+          <div class="field full"><label>Sectors</label><input type="hidden" name="sectors_form" value="1">
+            <details class="sector-pick"><summary>{% for s in e.sector_list %}<span class="schip sm">{{ s }}</span>{% else %}<span class="muted">Pick sectors</span>{% endfor %} <small class="muted">change</small></summary>
+              <div class="sector-grid">{% for s in sector_labels %}<label class="check"><input type="checkbox" name="sectors" value="{{ s }}" {{ 'checked' if s in e.sector_list }}> {{ s }}</label>{% endfor %}</div>
+            </details></div>
+          <div class="field full"><label>Notes / plan</label><textarea name="notes" placeholder="Which stalls to visit, questions, travel plan…">{{ e.notes or '' }}</textarea></div>
+        </div>
+        <button class="btn primary">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card" id="team">
+      <h2>Shortlist &amp; team</h2>
+      {% if e.status in ('To review', 'Auto-hidden', 'Not relevant') %}
+        <p class="muted" style="margin-top:0">Not shortlisted yet.</p>
+        <form method="post" action="/events/{{ e.id }}/status"><button class="btn primary" name="status" value="Shortlisted">Shortlist this event</button></form>
+      {% elif e.status == 'Shortlisted' %}
+        <p style="margin-top:0">Shortlisted{% if e.shortlisted_by %} by <span class="chip">{{ e.shortlisted_by.full_name }}</span>{% endif %}.</p>
+        <form method="post" action="/events/{{ e.id }}/status" class="inline">
+          {% if user.is_admin %}<button class="btn primary" name="status" value="Attending">Select for the team</button>{% endif %}
+          <button class="btn sm ghost" name="status" value="To review">Remove from shortlist</button>
+        </form>
+        {% if not user.is_admin %}<p class="hint">Rohit selects which shortlisted events the team goes to.</p>{% endif %}
+      {% else %}
+        <p style="margin-top:0"><span class="pill green">{{ 'Team attended' if e.status == 'Attended' else 'Selected: team going' }}</span></p>
+        {% if user.is_admin %}
+        <form method="post" action="/events/{{ e.id }}/edit">
+          <input type="hidden" name="team_form" value="1">
+          {% for k in ('name', 'industry', 'event_type', 'venue', 'city', 'url', 'exhibitor_url', 'organiser', 'badge_number', 'notes') %}<input type="hidden" name="{{ k }}" value="{{ e[k] or '' }}">{% endfor %}
+          <input type="hidden" name="start_date" value="{{ e.start_date.isoformat() if e.start_date else '' }}"><input type="hidden" name="end_date" value="{{ e.end_date.isoformat() if e.end_date else '' }}">
+          <label>Who's going</label>
+          {% set going = e.attendees|map(attribute='id')|list %}
+          {% for u in team %}<label class="check" style="display:flex"><input type="checkbox" name="attendee_ids" value="{{ u.id }}" {{ 'checked' if u.id in going }}> {{ u.full_name }}</label>{% endfor %}
+          <button class="btn sm primary" style="margin-top:6px">Save team</button>
+        </form>
+        <form method="post" action="/events/{{ e.id }}/status" style="margin-top:8px">
+          {% if e.status == 'Attending' and e.is_past %}<button class="btn sm" name="status" value="Attended">Mark attended</button>{% endif %}
+          <button class="btn sm ghost" name="status" value="Shortlisted">Unselect (back to shortlist)</button>
+        </form>
+        {% else %}
+          {% for a in e.attendees %}<span class="chip">{{ a.full_name }}</span> {% else %}<p class="muted">Rohit hasn't picked who's going yet.</p>{% endfor %}
+        {% endif %}
+      {% endif %}
+      {% if not outlook_enabled %}<hr><small class="muted">To add this to your calendar, use the .ics button at the top.</small>{% endif %}
+    </div>
+
+    {% if similar %}
+    <div class="card">
+      <h2>Other editions / similar</h2>
+      {% for s in similar %}<div style="margin-bottom:6px"><a href="/events/{{ s.id }}">{{ s.name }}</a> <small class="muted">{{ s|daterange }}</small> {{ pill(s.status) }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if user.is_admin %}<form method="post" action="/events/{{ e.id }}/delete" data-confirm="Delete this event? If it came from a website it may come back on the next fetch."><button class="btn sm danger">Delete event</button></form>{% endif %}
+  </div>
+</div>
+{% endblock %}

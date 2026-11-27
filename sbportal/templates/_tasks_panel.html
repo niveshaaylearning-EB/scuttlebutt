@@ -1,0 +1,98 @@
+{# Dashboard: My to-do (for me alone, only I see them) · Team follow-ups (shared, and others' work) · Done #}
+{% macro due_cell(t) -%}
+  {% if t.due_at %}<span class="pill {{ 'red' if t.is_overdue else ('amber' if t.due_at.date() == today() else 'blue') }}">{{ t.due_at|relday }}</span> <small>{{ t.due_at.strftime('%I:%M %p').lstrip('0').lower() }}</small>{% elif t.remind_times %}<small class="muted">repeating</small>{% else %}<small class="muted">no deadline</small>{% endif %}
+{%- endmacro %}
+{% macro edit_dialog(t) -%}
+  <dialog id="edit-{{ t.id }}">
+    <form method="post" action="/tasks/{{ t.id }}/edit">
+      <div class="dh"><b>Edit</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+      <div class="db">
+        <div class="field"><label>What needs doing</label><textarea name="title" required>{{ t.title }}</textarea></div>
+        <div class="form-grid">
+          <div class="field"><label>For</label><select name="assignee_id">{% for u in task_team %}<option value="{{ u.id }}" {{ 'selected' if u.id == t.assignee_id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Due</label><input type="datetime-local" name="due" value="{{ t.due_at.strftime('%Y-%m-%dT%H:%M') if t.due_at else '' }}"></div>
+          <div class="field"><label>Remind at (times of day)</label><input type="text" name="remind_times" value="{{ t.schedule_text.split(',')[0] if t.remind_times else '' }}" placeholder="e.g. 11 and 4pm"></div>
+          <div class="field"><label class="check" style="margin-top:22px"><input type="checkbox" name="repeat_daily" value="1" {{ 'checked' if t.repeat_daily }}> Every working day until done</label></div>
+          <div class="field full"><label>Idea</label><select name="project_id"><option value="">—</option>{% for p in task_ideas %}<option value="{{ p.id }}" {{ 'selected' if p.id == t.project_id }}>{{ p.title }}</option>{% endfor %}</select></div>
+        </div>
+      </div>
+      <div class="df">
+        <button class="btn danger" formaction="/tasks/{{ t.id }}/delete" formnovalidate onclick="return confirm('Delete this?')">Delete</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+{%- endmacro %}
+
+<div class="card" id="todo" style="margin-top:6px">
+  <div class="card-head">
+    <div class="tabs inner" data-tabs>
+      <button type="button" class="on" data-tab="pane-mine">My to-do <span class="pill grey">{{ my_tasks|length }}</span></button>
+      <button type="button" data-tab="pane-team">Team follow-ups <span class="pill grey">{{ team_tasks|length }}</span></button>
+      <button type="button" data-tab="pane-done">Done</button>
+    </div>
+    <button class="btn sm primary" data-open="add-task">+ Add</button>
+  </div>
+
+  <div data-pane="pane-mine">
+    {% if my_tasks %}<div class="table-wrap"><table>
+      {% for t in my_tasks %}
+      <tr class="{{ 'overdue' if t.is_overdue }}">
+        <td><b>{{ t.title }}</b>{% if t.remind_times %}<div class="hint">⏰ {{ t.schedule_text }}</div>{% endif %}
+          {% if t.project %}<div class="hint"><a href="/projects/{{ t.project.id }}">{{ t.project.title }}</a></div>{% endif %}</td>
+        <td class="nowrap">{{ due_cell(t) }}</td>
+        <td class="nowrap"><form method="post" action="/tasks/{{ t.id }}/done" class="inline"><button class="btn sm">✓ Done</button></form>
+          <button class="btn sm ghost" data-open="edit-{{ t.id }}">Edit</button>{{ edit_dialog(t) }}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<div class="empty">Nothing on your list.</div>{% endif %}
+    <div class="hint">Only you see these. Message NiaTech directly to add one ("remind me…", "my todo is A, B, C").</div>
+  </div>
+
+  <div data-pane="pane-team" hidden>
+    {% if team_tasks %}<div class="table-wrap"><table>
+      {% for g in team_tasks %}{% set t = g.task %}
+      <tr class="{{ 'overdue' if t.is_overdue }}">
+        <td><b>{{ t.title }}</b>{% if t.remind_times %}<div class="hint">⏰ {{ t.schedule_text }}</div>{% endif %}
+          {% if t.project %}<div class="hint"><a href="/projects/{{ t.project.id }}">{{ t.project.title }}</a></div>{% endif %}</td>
+        <td>{% for u in g.people %}<span class="chip">{{ u.full_name }}</span> {% endfor %}</td>
+        <td class="nowrap">{{ due_cell(t) }}</td>
+        <td><small class="muted">from {{ t.assigned_by.full_name if t.assigned_by else '' }}</small></td>
+        <td class="nowrap"><form method="post" action="/tasks/{{ t.id }}/done" class="inline"><input type="hidden" name="group" value="1"><button class="btn sm">✓ Done</button></form>
+          {% if user.is_admin or t.assigned_by_id == user.id %}<button class="btn sm ghost" data-open="edit-{{ t.id }}">Edit</button>{{ edit_dialog(t) }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<div class="empty">No open follow-ups for the team.</div>{% endif %}
+    <div class="hint">Give the team work in the Scuttlebutt Updates WhatsApp group; NiaTech reminds them before office hours end.</div>
+  </div>
+
+  <div data-pane="pane-done" hidden>
+    {% if done_tasks %}<div class="table-wrap"><table>
+      {% for t in done_tasks %}
+      <tr><td>{{ t.title }}</td><td>{% if t.assignee %}<span class="chip past">{{ t.assignee.full_name }}</span>{% endif %}</td>
+        <td class="nowrap"><span class="pill {{ 'green' if t.status == 'Done' else 'grey' }}">{{ t.status }}</span> <small class="muted">{{ t.done_at|fdate('%d %b') }}</small></td>
+        <td><form method="post" action="/tasks/{{ t.id }}/reopen" class="inline"><button class="btn sm ghost">Reopen</button></form></td></tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<div class="empty">Nothing finished yet.</div>{% endif %}
+  </div>
+</div>
+
+<dialog id="add-task">
+  <form method="post" action="/tasks/new">
+    <div class="dh"><b>Add</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <div class="field"><label>What needs doing</label><textarea name="title" required placeholder="e.g. Make a deck for Acme and pitch it to me"></textarea></div>
+      <div class="field"><label>For</label>{% for u in task_team %}<label class="check"><input type="checkbox" name="assignee_ids" value="{{ u.id }}" {{ 'checked' if u.id == user.id }}> {{ u.full_name }}</label>{% endfor %}
+        <div class="hint">Just you = your to-do (private). Anyone else = a team follow-up{{ ', posted in the WhatsApp group' if wa_on }}.</div></div>
+      <div class="form-grid">
+        <div class="field"><label>Due</label><input type="datetime-local" name="due"></div>
+        <div class="field"><label>Idea (optional)</label><select name="project_id"><option value="">—</option>{% for p in task_ideas %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+      </div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>

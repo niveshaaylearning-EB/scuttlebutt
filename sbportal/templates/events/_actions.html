@@ -1,0 +1,13 @@
+{# Buttons for one event row. The list page swaps this in place after Shortlist / Select, so the page keeps its place. #}
+{% if e.status == 'Shortlisted' %}<span class="pill amber">Shortlisted{% if e.shortlisted_by %} by {{ e.shortlisted_by.full_name }}{% endif %}</span>
+{% elif e.status in ('Attending', 'Attended') %}<span class="pill green">{{ 'Attended' if e.status == 'Attended' else 'Team going' }}</span>
+  {% if e.attendees %}<span class="ev-who">{% for a in e.attendees[:4] %}<span class="chip">{{ a.full_name }}</span>{% endfor %}</span>
+  {% elif user.is_admin and not e.is_past %}<a class="btn sm ghost" href="/events/{{ e.id }}#team">Pick who's going</a>{% endif %}
+{% endif %}
+<form method="post" action="/events/{{ e.id }}/status" class="inline" data-inplace>
+  {% if e.status in ('To review', 'Auto-hidden', 'Not relevant') %}<button class="btn sm" name="status" value="Shortlisted">Shortlist</button>
+  {% elif e.status == 'Shortlisted' %}
+    {% if user.is_admin and not e.is_past %}<button class="btn sm primary" name="status" value="Attending">Select for team</button>{% endif %}
+    <button class="btn sm ghost" name="status" value="To review" title="Remove from shortlist">Undo</button>
+  {% endif %}
+</form>

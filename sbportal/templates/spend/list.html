@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Trips & spend{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Trips & spend</h1>
+    <div class="sub">One line per trip: where, when, which ideas, and what it cost. A trip for two ideas is split half and half (or by days spent, on the trip's page). Bills stay in the reimbursement portal.</div></div>
+  <div class="actions">
+    <form method="get" class="inline">{% if tab != 'trips' %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+      <select name="period" onchange="this.form.submit()">{% for k, l in options %}<option value="{{ k }}" {{ 'selected' if period == k }}>{{ l }}</option>{% endfor %}</select></form>
+    {% if user.is_admin %}<a class="btn" href="/spend/export.xlsx?period={{ period }}">⤓ Excel</a>{% endif %}
+  </div>
+</div>
+
+{% if summary %}
+<div class="lib-stats">
+  <div class="lib-stat plain"><span>Spent, {{ period_label }}</span><b>{{ summary.total|rupees }}</b></div>
+  <div class="lib-stat plain"><span>Trips</span><b>{{ trips|length }}</b>{% if trips %}<em class="muted">{{ (summary.total / trips|length)|rupees }} a trip</em>{% endif %}</div>
+  {% set top = summary.ideas|selectattr('project')|list %}
+  <div class="lib-stat plain"><span>Ideas with spend</span><b>{{ top|length }}</b></div>
+  {% if top %}<div class="lib-stat plain"><span>Costliest idea</span><b style="font-size:17px">{{ top[0].project.title }}</b><em class="muted">{{ top[0].total|rupees }}</em></div>{% endif %}
+</div>
+<div class="tabs">
+  {% for k, l in [('trips', 'Trips'), ('ideas', 'By idea'), ('months', 'By month'), ('people', 'By person'), ('cities', 'By city')] %}
+  <a href="{{ page_args(request, tab=None if k == 'trips' else k) }}" class="{{ 'on' if tab == k }}">{{ l }}</a>{% endfor %}
+</div>
+{% endif %}
+
+{% if tab == 'trips' %}
+<div class="card">
+  <h2>Log a trip</h2>
+  <form method="post" action="/spend/trips/new">
+    <div class="form-grid3">
+      <div class="field"><label>City</label><input type="text" name="city" placeholder="e.g. Ahmedabad" required></div>
+      <div class="field"><label>From</label><input type="date" name="start_date" value="{{ today_iso }}"></div>
+      <div class="field"><label>To (if more than a day)</label><input type="date" name="end_date"></div>
+    </div>
+    <div class="field"><label>For which ideas</label>
+      <div>{% for p in ideas %}<label class="check" style="margin-right:12px"><input type="checkbox" name="ideas" value="{{ p.id }}"> {{ p.title }}</label>{% endfor %}</div></div>
+    <div class="field"><label>Who went</label>
+      <div>{% for u in team %}<label class="check" style="margin-right:12px"><input type="checkbox" name="people" value="{{ u.id }}" {{ 'checked' if u.id == user.id }}> {{ u.full_name }}</label>{% endfor %}</div></div>
+    <div class="spend-amounts">
+      {% for c in cats %}<div class="field"><label>{{ c }} ₹</label><input type="number" name="amt_{{ c }}" min="0" step="any" inputmode="decimal"></div>{% endfor %}
+    </div>
+    <div class="hint" style="margin:-4px 0 10px">Travel = flight / train / bus to get there. Local travel = cabs and autos there. Leave any blank.</div>
+    <button class="btn primary">Save trip</button>
+  </form>
+</div>
+
+<div class="card" style="padding:0;margin-top:16px">
+  <div class="table-wrap"><table class="spend">
+    <tr><th>Date</th><th>City</th><th>Ideas</th><th>Who</th>{% for c in cats %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">Total</th></tr>
+    {% for t in trips %}{% set a = amounts(t) %}{% set tw = t.ideas|sum(attribute='weight') or 1 %}
+    <tr><td>{{ t.start_date|fdate('%d %b %Y') }}{% if t.end_date and t.end_date != t.start_date %} – {{ t.end_date|fdate('%d %b') }}{% endif %}</td>
+      <td><a href="/spend/trips/{{ t.id }}"><b>{{ t.city or 'Trip' }}</b></a></td>
+      <td style="white-space:normal">{% for ti in t.ideas %}<span class="chip">{{ ti.project.title if ti.project else '?' }}{% if t.ideas|length > 1 %} {{ '%.0f'|format(ti.weight / tw * 100) }}%{% endif %}</span> {% else %}<span class="muted">No idea set</span>{% endfor %}</td>
+      <td style="white-space:normal">{{ t.people|map(attribute='full_name')|join(', ') }}</td>
+      {% for c in cats %}<td class="num amount">{{ a[c]|rupees if a.get(c) else '' }}</td>{% endfor %}
+      <td class="num amount"><b>{{ t.total|rupees }}</b></td></tr>
+    {% else %}
+    <tr><td colspan="{{ 5 + cats|length }}" class="empty">No trips in {{ period_label }} yet.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+
+{% elif tab == 'ideas' %}
+<div class="card" style="padding:0">
+  <div class="table-wrap"><table class="spend">
+    <tr><th>Idea</th><th class="num">Trips</th>{% for c in cats %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">Total</th><th class="num">Meetings logged</th><th class="num">₹ a meeting</th></tr>
+    {% for r in summary.ideas %}
+    <tr><td>{% if r.project %}<b>{{ r.project.title }}</b>{% else %}<span class="muted">Trips with no idea set</span>{% endif %}</td>
+      <td class="num">{{ r.trips|length }}</td>
+      {% for c in cats %}<td class="num amount">{{ r.cats[c]|rupees if r.cats.get(c) else '' }}</td>{% endfor %}
+      <td class="num amount"><b>{{ r.total|rupees }}</b></td>
+      <td class="num">{{ r.meetings or '' }}</td><td class="num amount">{{ (r.total / r.meetings)|rupees if r.meetings else '' }}</td></tr>
+    {% else %}<tr><td colspan="{{ 5 + cats|length }}" class="empty">No trips in {{ period_label }}.</td></tr>{% endfor %}
+    {% if summary.ideas %}<tr><td><b>Total</b></td><td></td>{% for c in cats %}<td class="num amount"><b>{{ summary.cats[c]|rupees if summary.cats[c] else '' }}</b></td>{% endfor %}<td class="num amount"><b>{{ summary.total|rupees }}</b></td><td></td><td></td></tr>{% endif %}
+  </table></div>
+</div>
+<p class="hint">Each trip's cost is split across its ideas by the shares on the trip (equal unless changed). Meetings logged = contact-card meetings tagged to the idea in the same period, so ₹ a meeting is a rough cost per conversation.</p>
+
+{% elif tab == 'months' %}
+<div class="card" style="padding:0">
+  <div class="table-wrap"><table class="spend">
+    <tr><th>Month</th><th class="num">Trips</th>{% for c in cats %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">Total</th></tr>
+    {% for m, r in summary.months.items() %}
+    <tr><td><b>{{ m|fdate('%b %Y') }}</b></td><td class="num">{{ r.trips }}</td>{% for c in cats %}<td class="num amount">{{ r.cats[c]|rupees if r.cats.get(c) else '' }}</td>{% endfor %}<td class="num amount"><b>{{ r.total|rupees }}</b></td></tr>
+    {% else %}<tr><td colspan="{{ 3 + cats|length }}" class="empty">No trips in {{ period_label }}.</td></tr>{% endfor %}
+  </table></div>
+</div>
+
+{% elif tab == 'people' %}
+<div class="card" style="max-width:560px">
+  <table class="mini spend">
+    <tr><th>Person</th><th class="num">Trips</th><th class="num">Spend</th></tr>
+    {% for who, r in summary.people.items() %}<tr><td>{{ who }}</td><td class="num">{{ r.trips }}</td><td class="num amount"><b>{{ r.total|rupees }}</b></td></tr>
+    {% else %}<tr><td colspan="3" class="empty">No trips in {{ period_label }}.</td></tr>{% endfor %}
+  </table>
+  <p class="hint">A trip's cost is shared equally by the people who went.</p>
+</div>
+
+{% elif tab == 'cities' %}
+<div class="card" style="max-width:560px">
+  <table class="mini spend">
+    <tr><th>City</th><th class="num">Trips</th><th class="num">Spend</th></tr>
+    {% for city, r in summary.cities.items() %}<tr><td>{{ city }}</td><td class="num">{{ r.trips }}</td><td class="num amount"><b>{{ r.total|rupees }}</b></td></tr>
+    {% else %}<tr><td colspan="3" class="empty">No trips in {{ period_label }}.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

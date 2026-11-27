@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, pill, avatars, phone_link %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block content %}
+{% set is_idea = p.section == 'ideas' %}
+<div class="page-head">
+  <div>{% if is_idea %}<a class="hint" href="/tracker?tab={{ 'recurring' if p.is_recurring else 'new' }}">← Ideas tracker</a>{% else %}<a class="hint" href="/projects">← Research library</a>{% endif %}
+    <h1>{{ p.title }}</h1>
+    <div class="sub">
+      {% if is_idea %}
+        {% if p.start_date %}<span class="pill {{ 'green' if p.status == 'Closed' else 'blue' }}">New idea · {{ p.status }}</span>{% endif %}
+        {% if p.is_recurring %}<span class="pill teal">Recurring · {{ p.frequency or 'Quarterly' }}</span>{% endif %}
+      {% else %}{{ pill(p.status) }}{% endif %}
+      {% if p.industry %}<span class="tag">{{ p.industry }}</span>{% endif %}
+      {% if p.is_overdue %}{{ pill('Overdue', 'red') }}{% endif %}</div></div>
+  <div class="actions">
+    <a class="btn" href="/projects/{{ p.id }}/edit">Edit</a>
+    {% if is_idea and not p.is_recurring %}<form method="post" action="/ideas/{{ p.id }}/to-recurring" class="inline" data-confirm="Move {{ p.title }} to the recurring list?"><button class="btn">↻ Move to recurring</button></form>{% endif %}
+    {% if is_idea %}<a class="btn" href="/ideas/{{ p.id }}/stores">⌖ Stores & sampling</a>{% endif %}
+    {% if user.is_admin %}<form method="post" action="/projects/{{ p.id }}/delete" class="inline" data-confirm="Delete {{ p.title }}, its notes and uploaded documents?"><button class="btn danger">Delete</button></form>{% endif %}
+  </div>
+</div>
+
+<div class="split">
+  <div class="stack">
+    <div class="card">
+      <div class="grid g4" style="margin-bottom:12px">
+        <div><div class="muted" style="font-size:12px">{{ 'Opened' if is_idea else 'Started' }}</div><b>{{ p.start_date|fdate or '—' }}</b></div>
+        <div><div class="muted" style="font-size:12px">{{ 'Closed' if is_idea else 'Concluded' }}</div><b>{{ p.end_date|fdate or '—' }}</b></div>
+        {% if is_idea %}
+        <div><div class="muted" style="font-size:12px">Recurring since</div><b>{{ p.recurring_since|fdate or '—' }}</b></div>
+        {% set lu = p.last_update %}<div><div class="muted" style="font-size:12px">Last SB update</div><b>{{ lu.at|fdate if lu else '—' }}</b>{% if lu %}<div class="cmt-meta">{{ lu.who }}</div>{% endif %}</div>
+        {% else %}
+        <div><div class="muted" style="font-size:12px">Days taken</div><b>{{ p.days_taken if p.days_taken is not none else '—' }}</b></div>
+        <div></div>
+        {% endif %}
+      </div>
+      <dl class="kv">
+        <dt>Company</dt><dd>{% if p.company %}<a href="/companies/{{ p.company.id }}">{{ p.company.name }}</a> <small class="muted">({{ p.company.locations|length }} stores / dealers · {{ p.company.locations|selectattr('in_sample')|list|length }} in sample)</small>{% else %}—{% endif %}</dd>
+        <dt>Sector</dt><dd>{{ p.industry or '—' }}{% if p.about %}<br><small class="muted">{{ p.about }}</small>{% endif %}</dd>
+        {% if is_idea %}{% if p.is_recurring %}<dt>Owner</dt><dd>{{ p.owner.full_name if p.owner else '—' }}</dd>{% endif %}{% endif %}
+        <dt>Approach</dt><dd>{% for a in (p.approach or '').split(', ') if a %}<span class="tag">{{ a }}</span>{% else %}—{% endfor %}</dd>
+        <dt>Sample size</dt><dd>{{ p.sample_size or '—' }}</dd>
+        {% if p.budget %}<dt>Budget</dt><dd>{{ p.budget }}</dd>{% endif %}
+      </dl>
+      {% if p.objective %}<hr><h3>Objective / thesis</h3><div>{{ p.objective|nl2br }}</div>{% endif %}
+      {% if p.key_questions %}<hr><h3>Key questions</h3><div>{{ p.key_questions|nl2br }}</div>{% endif %}
+      {% if p.conclusion %}<hr><h3>Conclusion</h3><div>{{ p.conclusion|nl2br }}</div>{% endif %}
+    </div>
+
+    <div class="card" id="cloud">
+      <div class="card-head"><h2>Cloud documents</h2><span class="hint">Google Drive · OneDrive · SharePoint</span></div>
+      {% if not (cloud_ready) %}
+        <p class="muted">Connect Google Drive or Microsoft 365 on your <a href="/account">Account page</a> to link documents here without uploading them.</p>
+      {% endif %}
+      <form method="post" action="/ideas/{{ p.id }}/cloud-folder" class="filters" style="margin-bottom:6px">
+        <input type="url" name="folder_url" value="{{ p.cloud_folder_url or '' }}" placeholder="Paste the {{ p.title }} folder link (Drive / OneDrive / SharePoint)" style="flex:1;min-width:260px">
+        <button class="btn primary">{{ 'Update folder' if p.cloud_folder_url else 'Link folder' }}</button>
+      </form>
+      {% if p.cloud_folder_url %}
+      <div class="hint" style="margin-bottom:10px">
+        Linked folder: <a href="{{ p.cloud_folder_url }}" target="_blank" rel="noopener">open</a> ·
+        {{ p.cloud_sync_note or 'not synced yet' }}{% if p.cloud_synced_at %} · checked {{ p.cloud_synced_at|fdate('%d %b %H:%M') }}{% endif %}
+        · re-checked every 6 hours
+        <form method="post" action="/ideas/{{ p.id }}/cloud-sync" class="inline"><button class="btn sm">Sync now</button></form>
+      </div>
+      {% endif %}
+      <div class="filters" style="margin-bottom:6px">
+        <input type="search" id="cloud-q" value="{{ p.title }}" placeholder="Search your drives" style="flex:1">
+        <button class="btn" type="button" id="cloud-search" data-pid="{{ p.id }}">🔍 Find files</button>
+      </div>
+      <div id="cloud-results"></div>
+    </div>
+
+    <div class="card" id="documents">
+      <div class="card-head"><h2>Documents ({{ p.documents|length }})</h2></div>
+      {% if p.documents %}
+      <div class="table-wrap"><table>
+        <tr><th>Document</th><th>Category</th><th>Added</th><th></th></tr>
+        {% for doc in p.documents %}
+        <tr>
+          <td>{% if doc.has_file %}<a href="/documents/{{ doc.id }}/download" target="_blank"><b>{{ doc.title }}</b></a> <small class="muted">{{ doc.size|filesize }}</small>
+                {% if doc.url %}<div class="hint">Saved copy{% if doc.modified_at %}, last changed {{ doc.modified_at|fdate('%d %b') }}{% endif %} · checked daily · <a href="{{ doc.url }}" target="_blank" rel="noopener">original</a></div>{% endif %}
+              {% elif doc.url %}<a href="{{ doc.url }}" target="_blank" rel="noopener"><b>{{ doc.title }}</b></a> <small class="muted">link</small>
+                <div class="hint">{{ doc.copy_note or 'Not saved yet: a copy is being fetched.' }}
+                  <form method="post" action="/documents/{{ doc.id }}/refresh" class="inline"><button class="btn sm ghost">Try again</button></form></div>
+              {% else %}<b>{{ doc.title }}</b> <small class="muted">(name only, from the old sheet)</small>{% endif %}</td>
+          <td><small>{{ doc.category or '' }}</small></td>
+          <td><small>{{ doc.uploaded_at|fdate }}{% if doc.uploaded_by %} · {{ doc.uploaded_by.full_name }}{% endif %}</small></td>
+          <td><form method="post" action="/documents/{{ doc.id }}/delete" data-confirm="Remove {{ doc.title }}?"><button class="btn sm ghost">✕</button></form></td>
+        </tr>
+        {% endfor %}
+      </table></div>
+      {% else %}<p class="muted">No documents yet.</p>{% endif %}
+      <hr>
+      <form method="post" action="/projects/{{ p.id }}/documents" enctype="multipart/form-data">
+        <div class="form-grid">
+          <div class="field"><label>Upload files</label><input type="file" name="files" multiple></div>
+          <div class="field"><label>Category</label><select name="category">{{ options(doc_categories, None, '—') }}</select></div>
+          <div class="field"><label>…or paste a link (Google Doc, OneDrive, SharePoint)</label><input type="url" name="url" placeholder="https://"></div>
+          <div class="field"><label>Link title</label><input type="text" name="link_title"></div>
+        </div>
+        <button class="btn primary">Add</button> <span class="hint">Max {{ cfg.MAX_UPLOAD_MB }} MB per file. PDFs, Word, Excel, PPT, photos and recordings are all fine.</span>
+      </form>
+    </div>
+
+    <div class="card" id="notes">
+      <h2>Notes & updates</h2>
+      <form method="post" action="/projects/{{ p.id }}/notes" style="margin-bottom:16px">
+        <div class="field"><textarea name="body" placeholder="Progress update, field observation, next step…" required></textarea></div>
+        <button class="btn primary">Add note</button>
+      </form>
+      {% if p.notes %}
+      <div class="timeline">
+        {% for n in p.notes %}
+        <div class="tl-item">
+          <div class="meta"><b style="color:var(--ink)">{{ n.author.full_name if n.author else 'System' }}</b> · {{ n.created_at|fdate('%d %b %Y, %H:%M') }}
+            {% if user.is_admin or n.author_id == user.id %}<form method="post" action="/projects/{{ p.id }}/notes/{{ n.id }}/delete" class="inline" data-confirm="Delete this note?"><button class="btn sm ghost">✕</button></form>{% endif %}</div>
+          <div class="body">{{ n.body }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if p.meetings %}
+    <div class="card">
+      <h2>Meetings logged for this project ({{ p.meetings|length }})</h2>
+      {% for m in p.meetings|sort(attribute='id', reverse=True) %}
+        <div class="list-compact"><li><div><a href="/contacts/{{ m.contact.id }}"><b>{{ m.contact.name }}</b></a> <small class="muted">{{ m.contact.organisation or '' }}</small><br><small>{{ (m.notes or '')[:220] }}</small></div>
+          <small style="white-space:nowrap">{{ m.meeting_date|fdate('%d %b') }}<br>{{ m.met_by.full_name if m.met_by else '' }}</small></li></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h2>Team</h2>
+      {% for a in p.analysts %}<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span class="chip {{ '' if a.can_login else 'past' }}">{{ a.full_name }}</span>{{ '' if a.can_login else ' (past)' }}</div>{% else %}<p class="muted">Nobody assigned.{% if p.legacy_assigned %} Sheet said: {{ p.legacy_assigned }}{% endif %}</p>{% endfor %}
+    </div>
+
+    <div class="card" id="checklist">
+      <h2>Checklist</h2>
+      {% set ck = p.checklist %}
+      <form method="post" action="/projects/{{ p.id }}/checklist">
+        {% for group, items in cfg.CHECKLIST.items() %}
+          <h3 style="margin-top:10px">{{ group }}</h3>
+          {% for it in items %}<label class="check" style="display:flex"><input type="checkbox" name="item" value="{{ it }}" {{ 'checked' if ck.get(it) }}> {{ it }}</label>{% endfor %}
+        {% endfor %}
+        <button class="btn sm primary" style="margin-top:8px">Save checklist</button>
+      </form>
+    </div>
+
+    <div class="card" id="contacts">
+      <h2>People spoken to ({{ p.contacts|length }})</h2>
+      {% for c in p.contacts %}<div style="margin-bottom:6px"><a href="/contacts/{{ c.id }}">{{ c.name }}</a> <small class="muted">{{ c.contact_type or '' }} {{ c.city or '' }}</small></div>{% else %}<p class="muted">No contacts linked yet. Meetings logged with this project selected appear here automatically.</p>{% endfor %}
+      <details class="edit"><summary>Link contacts</summary>
+        <form method="post" action="/projects/{{ p.id }}/contacts">
+          <input type="text" placeholder="Filter…" data-filter-list="clist" style="margin-bottom:6px">
+          {% set linked = p.contacts|map(attribute='id')|list %}
+          <div id="clist" class="scroll" style="max-height:260px">
+            {% for c in all_contacts %}<label class="check" style="display:flex"><input type="checkbox" name="contact_ids" value="{{ c.id }}" {{ 'checked' if c.id in linked }}> {{ c.name }} <small class="muted">&nbsp;{{ c.organisation or '' }}</small></label>{% endfor %}
+          </div>
+          <button class="btn sm primary" style="margin-top:6px">Save</button>
+        </form>
+      </details>
+    </div>
+
+    {% if related %}
+    <div class="card">
+      <h2>Earlier rounds & related work</h2>
+      {% for r in related %}<div style="margin-bottom:6px"><a href="/projects/{{ r.id }}">{{ r.title }}</a> {{ pill(r.status) }} <small class="muted">{{ r.start_date|fdate('%b %Y') }}</small></div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="card"><small class="muted">Created {{ p.created_at|fdate }}{% if p.source %} · {{ p.source }}{% endif %} · updated {{ p.updated_at|fdate }}</small></div>
+  </div>
+</div>
+{% endblock %}

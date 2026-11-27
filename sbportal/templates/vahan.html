@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Vehicle registrations{% endblock %}
+{% macro chg(v, digits=1) -%}
+  {%- if v is none %}<span class="muted">–</span>{% else %}<span class="{{ 'up' if v >= 0 else 'down' }}">{{ '+' if v >= 0 }}{{ ('%.' ~ digits ~ 'f')|format(v) }}%</span>{% endif -%}
+{%- endmacro %}
+{% macro pct(v, digits=1) -%}{{ ('%.' ~ digits ~ 'f')|format(v) ~ '%' if v is not none else '–' }}{%- endmacro %}
+{% macro href(s, e, pp) -%}/vahan?seg={{ s }}&p={{ pp }}{{ '&fuel=ev' if e and s in ev_segments }}{%- endmacro %}
+{% macro cells(r, spark, kind, show_ev) %}
+    <td class="num"><b>{{ r.n|count }}</b></td>
+    <td class="num">{{ chg(r.c1, 0) }}</td>
+    <td class="num">{{ chg(r.c2, 0) }}</td>
+    <td class="num">{{ pct(r.share) }}</td>
+    {% if kind %}<td class="num">{{ pct(r.type_share) }}</td><td class="num">{{ pct(r.all_share, 2) }}</td>{% endif %}
+    {% if show_ev %}<td class="num">{{ pct(r.ev_share, 0) }}</td>{% endif %}
+    <td>{% if spark %}<svg class="spark-mini" viewBox="0 0 96 26" width="96" height="26" role="img" aria-label="trend"><polyline points="{{ spark }}" class="trend"/></svg>{% endif %}</td>
+{% endmacro %}
+{% block content %}
+{% set qp = request.query_params %}
+{% set show_ev = v and not v.empty and not ev and seg in ev_segments %}
+<div class="page-head">
+  <div><h1>Vehicle registrations</h1>
+    <div class="sub">How volumes are moving: every maker's registrations, all India, from Vahan (Ministry of Road Transport), read every morning at 6. A vehicle is registered at the RTO when it's sold, so this is close to retail sales, not factory dispatches.
+      {% if v and v.read_at %}Last read {{ v.read_at.strftime('%d %b, %H:%M') }}.{% endif %}</div></div>
+  <div class="actions">
+    <form method="post" action="/vahan/refresh" class="inline"><button class="btn" title="Read every morning at 6; use this if today's reading is missing" {{ 'disabled' if status.running }}>{{ 'Reading… ' ~ status.done ~ '/' ~ status.total if status.running else '↻ Read Vahan now' }}</button></form>
+  </div>
+</div>
+{% if status.note %}<div class="flash warn">{{ status.note }}</div>{% endif %}
+
+<div class="vahan-bar">
+  <span class="seg">{% for k, label in periods.items() %}<a class="{{ 'on' if period == k }}" href="{{ href(seg, ev, k) }}">{{ label }}</a>{% endfor %}</span>
+  <span class="seg"><a class="{{ 'on' if not ev }}" href="{{ href(seg, False, period) }}">All fuels</a>{% if seg in ev_segments %}<a class="{{ 'on' if ev }}" href="{{ href(seg, True, period) }}">EV</a>{% else %}<span class="off" title="No electric tractors to speak of">EV</span>{% endif %}</span>
+</div>
+<div class="tabs">
+  {% for k, (label, _) in segments.items() %}<a class="{{ 'on' if seg == k }}" href="{{ href(k, ev, period) }}">{{ label }}</a>{% endfor %}
+</div>
+
+{% if not v %}
+<div class="card"><p style="margin:0">{% if status.running %}Reading Vahan for the first time: three years of every maker, all segments ({{ status.done }} of {{ status.total }} tables). This page fills in when it's done (about 5 minutes).{% else %}No registrations read yet. They're read at 6 am each day, or press <b>Read Vahan now</b>.{% endif %}</p></div>
+{% elif v.empty %}
+<div class="card"><p style="margin:0">{{ v.empty }}</p>
+  <p class="hint" style="margin:8px 0 0">{% if period != 'day' %}<a href="{{ href(seg, ev, 'day') }}">Daily</a> · {% endif %}<a href="{{ href(seg, ev, 'month') }}">Monthly</a> (three years in)</p></div>
+{% else %}
+{% set t = v.total %}
+{% set seg_label = segments[seg][0] %}
+<div class="lib-stats">
+  <div class="lib-stat plain"><span>{{ 'Week of ' if period == 'week' }}{{ v.label }}{{ ', electric' if ev }}</span><b>{{ t.n|count }}</b>
+    <em>{% if t.c1 is not none %}{{ chg(t.c1) }} {{ v.cmp_long[0] }}{% endif %}{% if t.c1 is not none and t.c2 is not none %} · {% endif %}{% if t.c2 is not none %}{{ chg(t.c2) }} {{ v.cmp_long[1] }}{% endif %}</em></div>
+  {% if v.week %}<div class="lib-stat plain"><span>Last 7 days ({{ v.week.label }})</span><b>{{ v.week.n|count }}</b><em>{% if v.week.c is not none %}{{ chg(v.week.c) }} on the 7 days before{% endif %}</em></div>{% endif %}
+  {% if v.ev_share is not none %}<div class="lib-stat plain"><span>EV share</span><b>{{ pct(v.ev_share) }}</b><em><a href="{{ href(seg, True, period) }}">EV makers →</a></em></div>{% endif %}
+  {% if v.of_all is not none %}<div class="lib-stat plain"><span>EV share of all {{ seg_label|lower if seg != 'all' else 'vehicles' }}</span><b>{{ pct(v.of_all) }}</b><em><a href="{{ href(seg, False, period) }}">all fuels →</a></em></div>{% endif %}
+  {% if v.types %}{% for k, label in [('scooter', 'Electric scooters'), ('motorcycle', 'Electric motorcycles')] %}{% set ty = v.types[k] %}
+  <div class="lib-stat plain"><span>{{ label }}</span><b>{{ ty.n|count }}</b><em>{{ pct(ty.share, 0) }} of E2W · {{ pct(ty.all_share) }} of all {{ k }}s*</em></div>{% endfor %}{% endif %}
+</div>
+{% for n in v.notes %}<div class="flash warn">{{ n }}</div>{% endfor %}
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h2>{{ seg_label }}{{ ', EV' if ev }}: registrations per {{ {'day': 'day', 'week': 'week (Monday to Sunday)', 'month': 'month'}[period] }}</h2>
+    {% if period == 'month' %}<span class="hint">Full months</span>{% elif v.chart.labels|length < 7 %}<span class="hint">Builds up from the daily readings, which started on {{ v.chart.labels[0] }}</span>{% endif %}</div>
+  <div class="chart-box"><canvas id="ch-vahan" aria-label="Registrations per {{ period }}"></canvas></div>
+</div>
+
+{% set q = qp.get('q', '') %}
+<form class="filters" method="get" style="margin-bottom:10px">
+  <input type="hidden" name="seg" value="{{ seg }}"><input type="hidden" name="p" value="{{ period }}">{% if ev %}<input type="hidden" name="fuel" value="ev">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Search makers, e.g. Ather">
+  <span class="hint" style="margin-left:auto">{% if q or qp.get('all') %}<a href="{{ href(seg, ev, period) }}">top {{ 20 }} only</a>{% else %}Top 20 by {{ v.label }}{{ ', with the key EV players outside them' if ev }} · <a href="{{ page_args(request, all='1') }}">show all</a>{% endif %}</span>
+</form>
+{% for s in sections %}
+<div class="card" style="padding:0;margin-bottom:16px">
+  {% if s.title %}<div class="card-head" style="padding:14px 16px 0"><h2>{{ s.title }}</h2><span class="hint">Share of {{ 'e-' ~ s.kind ~ 's' }} = of all electric {{ s.kind }}s; of all {{ s.kind }}s* = of every {{ s.kind }} registered, petrol and electric</span></div>{% endif %}
+  <div class="table-wrap"><table class="cov-table">
+    <tr><th class="num">#</th><th>Maker</th><th class="num">{{ v.label }}</th>
+      <th class="num">{{ v.cmp[0] }}</th><th class="num">{{ v.cmp[1] }}</th>
+      <th class="num">{{ 'Share of E2W' if s.kind else 'Share' }}</th>
+      {% if s.kind %}<th class="num">Share of e-{{ s.kind }}s</th><th class="num">Of all {{ s.kind }}s*</th>{% endif %}
+      {% if show_ev %}<th class="num" title="Electric share of the maker's registrations">EV</th>{% endif %}
+      <th>{{ v.trend }}</th></tr>
+    {% if s.kind %}
+    <tr class="total-row"><td></td><td><b>All {{ s.title|lower }}</b></td>{{ cells(s.sum, sparks.get(s.kind), s.kind, False) }}</tr>
+    {% else %}
+    <tr class="total-row"><td></td><td><b>All makers</b></td>{{ cells(dict(t, share=100.0, ev_share=v.ev_share), sparks.get('*'), None, show_ev) }}</tr>
+    {% endif %}
+    {% for m in s.rows %}
+    <tr><td class="num muted">{{ m.rank }}</td><td title="{{ m.maker }}">{{ m.name }}</td>{{ cells(m, sparks.get(m.maker), s.kind, show_ev) }}</tr>
+    {% else %}<tr><td colspan="11" class="empty">No makers match.</td></tr>{% endfor %}
+    {% if s.extra %}
+    <tr class="sub-row"><td></td><td colspan="10">Other key players</td></tr>
+    {% for m in s.extra %}
+    <tr><td class="num muted">{{ m.rank }}</td><td title="{{ m.maker }}">{{ m.name }}</td>{{ cells(m, sparks.get(m.maker), s.kind, show_ev) }}</tr>
+    {% endfor %}{% endif %}
+  </table></div>
+</div>
+{% endfor %}
+<p class="hint">
+  {% if period == 'day' %}A day runs from one morning reading to the next (6 am to 6 am), so {{ v.label }} is what was registered that day. {{ v.cmp[0] }} = against the day before; {{ v.cmp[1] }} = against the same day a week earlier (weekends and holidays are always lower).
+  {% elif period == 'week' %}A week runs Monday to Sunday (Monday's 6 am reading to the next). WoW = against the week before; {{ v.cmp[1] }} = against the average of the weeks before.
+  {% else %}MoM = against the month before; YoY = against the same month a year before.{% endif %}
+  Vahan only publishes month totals per maker, so days and weeks are the difference between two morning readings{% if period != 'month' %} (makers under 5 registrations a month are counted in the totals only){% endif %}.
+  Share = of all makers{{ ' (EV: of all electric ' ~ seg_label|lower ~ ')' if ev and seg != '2w' }}{% if show_ev %}; EV = electric share of the maker's registrations{% endif %}.
+  {% if v.types %}E2W = electric two-wheelers. Vahan files scooters and motorcycles alike as "M-cycle/scooter", so the split goes by maker: Revolt, Oben, Matter, Ultraviolette, Pure EV, Raptee and a few smaller ones count as motorcycles, the rest as scooters (Ola's Roadster motorcycles count with its scooters). *All scooters and all motorcycles are taken as {{ scooter_pct }}% and {{ 100 - scooter_pct }}% of all two-wheeler registrations.{% endif %}
+  Two- and three-wheelers by Vahan's vehicle category; passenger vehicles = cars and cabs; commercial = goods vehicles and buses; tractors = farm and commercial tractors. EV = battery electric.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if v and not v.empty %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/charts.js?v=4"></script>
+<script>{% if v.chart_kind == 'bars' %}SBChart.bars('ch-vahan', {{ v.chart|tojson }});{% else %}SBChart.line('ch-vahan', {{ v.chart|tojson }}, { order: {{ v.chart.series|map(attribute='name')|list|tojson }} });{% endif %}</script>
+{% endif %}
+{% endblock %}

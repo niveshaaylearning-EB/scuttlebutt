@@ -1,0 +1,15 @@
+# Caddy gets and renews the HTTPS certificate automatically once the domain points at this server.
+# Replace YOUR-DOMAIN, e.g. sb.niveshaay.com
+YOUR-DOMAIN {
+	encode gzip
+	request_body {
+		max_size 110MB
+	}
+	reverse_proxy 127.0.0.1:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+}

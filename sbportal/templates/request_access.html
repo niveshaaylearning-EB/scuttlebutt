@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ask for access · Scuttlebutt Portal</title>
+  <link rel="stylesheet" href="/static/style.css?v=17">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login">
+    <div class="card">
+      <h1>Scuttlebutt Portal</h1>
+      <p class="muted" style="margin-top:0">Niveshaay research team</p>
+      {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+      {% if step == 'verify' %}
+        <h2 style="margin:18px 0 6px">Check your email and WhatsApp</h2>
+        <p class="muted" style="margin-top:0">We sent one code to {{ req.email }} and another to WhatsApp +{{ req.phone }}. They work for 10 minutes.</p>
+        <form method="post" action="/request-access/verify">
+          <div class="field"><label>Code from your email {% if req.email_verified_at %}<span class="pill green">verified</span>{% endif %}</label>
+            {% if not req.email_verified_at %}<input type="text" name="email_code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" autofocus>{% endif %}</div>
+          <div class="field"><label>Code from WhatsApp {% if req.phone_verified_at %}<span class="pill green">verified</span>{% endif %}</label>
+            {% if not req.phone_verified_at %}<input type="text" name="whatsapp_code" inputmode="numeric" maxlength="7" placeholder="6 digits">{% endif %}</div>
+          <button class="btn primary">Verify</button>
+        </form>
+        <form method="post" action="/request-access/resend" style="margin-top:12px" class="inline"><button class="btn ghost sm">Send new codes</button></form>
+        <a class="btn ghost sm" href="/request-access?restart=1">Start again</a>
+      {% elif step == 'sent' %}
+        <h2 style="margin:18px 0 6px">Request sent</h2>
+        <p style="margin-top:0">Thanks, {{ req.name.split()[0] }}. Your email and WhatsApp number are verified and Rohit has your request. Once it's approved, you'll get an email, and you can sign in with either.</p>
+        <a class="btn ghost sm" href="/login">Back to sign-in</a>
+      {% else %}
+        <h2 style="margin:18px 0 6px">Ask for access</h2>
+        <p class="muted" style="margin-top:0">Tell us who you are. We'll send a code to your email and one to your WhatsApp to check they're yours; then Rohit gets your request.</p>
+        <form method="post" action="/request-access">
+          <div class="field"><label>Your name</label><input type="text" name="name" maxlength="100" autocomplete="name" autofocus required></div>
+          <div class="field"><label>Email</label><input type="email" name="email" value="{{ email }}" autocomplete="email" required></div>
+          <div class="field"><label>WhatsApp number</label><input type="tel" name="whatsapp" value="{{ phone }}" placeholder="98765 43210 (or with country code)" autocomplete="tel" required></div>
+          <div class="field"><label>What you need the portal for (optional)</label><input type="text" name="note" maxlength="300"></div>
+          <button class="btn primary">Send me the codes</button> <a class="btn ghost" href="/login">Back</a>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

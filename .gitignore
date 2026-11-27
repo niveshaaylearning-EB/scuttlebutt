@@ -1,0 +1,48 @@
+# ---- Secrets: never commit. Keys and passwords live in .env locally and in the host's settings (EasyPanel). ----
+.env
+.env.*
+!.env.example
+*.env
+!server.env.example
+secret.key
+*.key
+
+# ---- The team's data: never commit (this repository is public) ----
+# old sheets, WhatsApp exports, database files, backups, uploads
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.zip
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+backups/
+uploads/
+outside_sites.json
+# the team's research pipeline (FY27 ideas, companies we track, news names, team numbers): loaded once into the
+# database from this file, which stays on the team's own machines
+sbportal/migrations.py
+
+# ---- Python, editors, OS ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.vscode/
+.idea/
+.claude/
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

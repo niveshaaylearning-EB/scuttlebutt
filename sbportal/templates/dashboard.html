@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill, names %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Good {{ 'morning' if now().hour < 12 else ('afternoon' if now().hour < 17 else 'evening') }}, {{ user.full_name.split()[0] }}</h1>
+    <div class="sub">{{ today()|fdate('%A, %d %B %Y') }} · {{ q }}</div></div>
+  <div class="actions">
+    <a class="btn" href="/contacts/new">Log a meeting</a>
+    <a class="btn" href="/events?status=To+review">Review events{% if kpi.events_review %} ({{ kpi.events_review }}){% endif %}</a>
+    <a class="btn primary" href="/tracker">Ideas tracker →</a>
+  </div>
+</div>
+
+<div class="grid g4">
+  <div class="card kpi"><a href="/tracker?tab=new"><div class="n">{{ kpi.quarter_new }}</div><div class="l">New ideas in {{ q }} · {{ kpi.closed_q }} closed</div></a></div>
+  <div class="card kpi"><a href="/tracker?tab=recurring"><div class="n">{{ kpi.recurring }}</div><div class="l">Recurring · {{ kpi.rec_updated_q }} updated in {{ q }}</div></a></div>
+  <div class="card kpi"><a href="/contacts"><div class="n">{{ kpi.meetings_month }}</div><div class="l">Meetings logged this month</div></a></div>
+  <div class="card kpi"><a href="/events"><div class="n">{{ kpi.events_upcoming }}</div><div class="l">Events next 30 days · {{ kpi.events_review }} to review</div></a></div>
+</div>
+
+<div class="stage-cards" style="margin-top:16px">
+  {% for st in cfg.IDEA_STAGES %}
+  <a class="stage-card s{{ loop.index0 }}" href="/tracker?tab=new&stage={{ st|urlencode }}"><span>{{ st }}</span><b>{{ stage_counts.get(st, 0) }}</b></a>
+  {% endfor %}
+</div>
+
+{% include "_tasks_panel.html" %}
+
+<div class="split" style="margin-top:16px">
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><h2>My open work</h2><a href="/tracker?analyst={{ user.id }}" class="btn sm ghost">Tracker</a></div>
+      {% if mine_new or mine_rec %}
+      <div class="table-wrap"><table>
+        <tr><th>Company</th><th>List</th><th>Stage / last update</th><th>Sector</th></tr>
+        {% for p in mine_new %}<tr><td><a class="co" href="/projects/{{ p.id }}">{{ p.title }}</a></td><td>New idea</td><td>{{ p.status }}</td><td>{{ p.industry or '' }}</td></tr>{% endfor %}
+        {% for p in mine_rec %}<tr><td><a class="co" href="/projects/{{ p.id }}">{{ p.title }}</a></td><td>Recurring</td><td>{% set lu = p.last_update %}{{ ('Updated ' ~ lu.at|fdate('%d %b')) if lu else 'No update yet' }}</td><td>{{ p.industry or '' }}</td></tr>{% endfor %}
+      </table></div>
+      {% else %}<div class="empty">Nothing assigned to you right now.</div>{% endif %}
+    </div>
+
+    {% if unassigned %}
+    <div class="card">
+      <div class="card-head"><h2>Open ideas without an analyst ({{ unassigned|length }})</h2><a href="/tracker?stage=Not+assigned" class="btn sm ghost">Assign</a></div>
+      <div class="chips">{% for p in unassigned %}<a class="chip" href="/projects/{{ p.id }}">{{ p.title }}</a>{% endfor %}</div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head"><h2>Contacts to get back to (next 7 days)</h2><a href="/contacts?followup=due" class="btn sm ghost">All</a></div>
+      {% if follow_ups %}
+      <div class="table-wrap"><table>
+        <tr><th>Due</th><th>Contact</th><th>Last note</th><th>Owner</th><th></th></tr>
+        {% for m in follow_ups %}
+        <tr>
+          <td class="mono"><span class="pill {{ 'red' if m.follow_up_date < today() else ('amber' if m.follow_up_date == today() else 'blue') }}">{{ m.follow_up_date|relday }}</span></td>
+          <td><a href="/contacts/{{ m.contact.id }}"><b>{{ m.contact.name }}</b></a><br><small>{{ m.contact.organisation or '' }}</small></td>
+          <td class="clip"><small>{{ (m.notes or '')[:140] }}</small></td>
+          <td>{{ m.met_by.full_name if m.met_by else '' }}</td>
+          <td><form method="post" action="/meetings/{{ m.id }}/done"><button class="btn sm">Done</button></form></td>
+        </tr>
+        {% endfor %}
+      </table></div>
+      {% else %}<div class="empty">No contacts to get back to.</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="stack">
+    {% if market_alerts %}
+    <div class="card">
+      <div class="card-head"><h2>Price alerts</h2><a href="/coverage?show=alerts" class="btn sm ghost">Companies</a></div>
+      {% for a in market_alerts[:8] %}
+      <div class="alert-row"><a href="/coverage/{{ a.company_id }}"><b>{{ a.company.name }}</b></a> {{ a.text }} <small class="muted">{{ a.day|relday }}</small></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="card">
+      <h2>SB team · {{ q }}</h2>
+      <div class="table-wrap"><table>
+        <tr><th>Analyst</th><th class="num">Open new</th><th class="num">Closed</th><th class="num">Recurring</th><th class="num">Meetings</th></tr>
+        {% for w in workload %}
+        <tr><td><a href="/tracker?analyst={{ w.user.id }}"><b>{{ w.user.full_name }}</b></a></td>
+          <td class="num">{{ w.open_new }}</td><td class="num">{{ w.closed_q }}</td><td class="num">{{ w.recurring }}</td>
+          <td class="num">{{ w.met }}</td></tr>
+        {% endfor %}
+      </table></div>
+      <div class="hint">Meetings = this month.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Latest SB updates on recurring</h2><a href="/tracker?tab=recurring" class="btn sm ghost">All</a></div>
+      {% for p in rec_recent %}{% set lu = p.last_update %}<div class="list-compact"><li><a href="/projects/{{ p.id }}"><b>{{ p.title }}</b></a>
+        <span class="hint">{% if lu %}{{ lu.at|fdate('%d %b') }} · {{ lu.who }}{% else %}no update yet{% endif %}</span></li></div>
+      {% else %}<div class="empty">No recurring ideas.</div>{% endfor %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Coming up</h2><a href="/events?view=calendar" class="btn sm ghost">Calendar</a></div>
+      {% for e in upcoming %}
+        <div class="list-compact"><li>
+          <div><a href="/events/{{ e.id }}"><b>{{ e.name }}</b></a><br><small class="muted">{{ e|daterange }} · {{ e.city or '' }}</small></div>
+          <div>{{ pill(e.status) }}{% if e.attendees %}<br>{{ names(e.attendees, 3) }}{% endif %}</div>
+        </li></div>
+      {% else %}<div class="empty">No shortlisted events in the next 45 days.</div>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

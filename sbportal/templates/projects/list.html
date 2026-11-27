@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros.html" import options %}
+{% block title %}Research library{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><h1>Research library</h1><div class="sub">Every idea we've closed, plus older notes, reports and data work. Ideas land here by themselves when they're closed in the <a href="/tracker">Ideas tracker</a>.</div></div>
+  <div class="actions">
+    <a class="btn" href="/projects/export.xlsx{{ page_args(request) }}">Export</a>
+    <a class="btn primary" href="/projects/new">+ Add older work</a>
+  </div>
+</div>
+
+<div class="lib-stats">
+  <a class="lib-stat {{ 'on' if kind == 'all' }}" href="{{ page_args(request, kind=None) }}"><b>{{ stats.all }}</b><span>In the library</span></a>
+  <a class="lib-stat {{ 'on' if kind == 'ideas' }}" href="{{ page_args(request, kind='ideas') }}"><b>{{ stats.ideas }}</b><span>Closed ideas</span></a>
+  <a class="lib-stat {{ 'on' if kind == 'older' }}" href="{{ page_args(request, kind='older') }}"><b>{{ stats.older }}</b><span>Older work</span></a>
+  <div class="lib-stat plain"><b>{{ stats.files }}</b><span>Files</span></div>
+  <div class="lib-stat plain"><b>{{ stats.sectors }}</b><span>Sectors</span></div>
+</div>
+
+<form class="filters" method="get">
+  {% if kind != 'all' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <input type="search" name="q" value="{{ qp.get('q','') }}" placeholder="Search company, sector, notes">
+  <select name="sector">{{ options(sectors, qp.get('sector'), 'All sectors') }}</select>
+  <select name="analyst"><option value="">All analysts</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if qp.get('analyst') == u.id|string }}>{{ u.full_name }}{{ '' if u.can_login else ' (past)' }}</option>{% endfor %}</select>
+  <select name="year"><option value="">Any year</option>{% for y in years %}<option {{ 'selected' if qp.get('year') == y|string }}>{{ y }}</option>{% endfor %}</select>
+  <button class="btn">Filter</button>
+  {% if qp %}<a class="btn ghost" href="/projects">Clear</a>{% endif %}
+  <span class="hint" style="margin-left:auto">{{ rows|length }} shown</span>
+</form>
+
+{% for year, items in groups.items() %}
+<div class="lib-year"><h2>{{ year }}</h2><span>{{ items|length }} item{{ '' if items|length == 1 else 's' }}</span></div>
+<div class="lib-grid">
+  {% for p in items %}
+  {% set s = summary_of(p) %}
+  <a class="lib-card" href="/projects/{{ p.id }}">
+    <div class="lib-top">
+      {% if p.industry %}<span class="lib-sector c{{ palette.get(p.industry, 0) }}">{{ p.industry }}</span>{% endif %}
+      {% if p.section == 'ideas' %}<span class="lib-kind idea">{{ 'On recurring list' if p.is_recurring else 'Closed idea' }}</span>{% else %}<span class="lib-kind">Older work</span>{% endif %}
+    </div>
+    <h3>{{ p.title }}</h3>
+    {% if s %}<p class="lib-sum">{{ s[:220] }}{% if s|length > 220 %}…{% endif %}</p>{% else %}<p class="lib-sum muted">No summary yet. Open it to add the conclusion.</p>{% endif %}
+    <div class="lib-foot">
+      <span class="lib-people">{% for a in p.analysts[:3] %}<span class="chip">{{ a.full_name }}</span>{% else %}{% if p.legacy_assigned %}<span class="chip past">{{ p.legacy_assigned }}</span>{% endif %}{% endfor %}</span>
+      <span class="lib-meta">{% if p.documents %}📄 {{ p.documents|length }} · {% endif %}{{ when(p)|fdate('%d %b %Y') }}</span>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">Nothing matches{% if qp %} these filters{% endif %}.</div>
+{% endfor %}
+{% endblock %}

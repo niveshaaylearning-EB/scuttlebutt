@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Scuttlebutt Portal</title>
+  <link rel="stylesheet" href="/static/style.css?v=17">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login">
+    <div class="card">
+      <h1>Scuttlebutt Portal</h1>
+      <p class="muted" style="margin-top:0">Niveshaay research team</p>
+      {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+      {% if mode == 'otp' and step == 'code' %}
+        <h2 style="margin:18px 0 6px">Enter your code</h2>
+        <p class="muted" style="margin-top:0">Sent to {{ shown }}. It works for 10 minutes.</p>
+        {% if note %}<p class="hint">{{ note }}</p>{% endif %}
+        <form method="post" action="/login/verify">
+          <div class="field"><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="6-digit code" autofocus required style="font-size:20px;letter-spacing:.2em"></div>
+          <button class="btn primary">Sign in</button>
+        </form>
+        <form method="post" action="/login/code" style="margin-top:12px" class="inline"><button class="btn ghost sm">Send a new code</button></form>
+        <a class="btn ghost sm" href="/login?restart=1">Use a different email or number</a>
+      {% elif mode == 'otp' %}
+        <h2 style="margin:18px 0 10px">Sign in</h2>
+        <form method="post" action="/login/code">
+          <div class="field"><label>Your email or WhatsApp number</label>
+            <input type="text" name="who" value="{{ who }}" placeholder="name@niveshaay.com or 98765 43210" autocomplete="username" autofocus required></div>
+          <button class="btn primary">Send me a code</button>
+        </form>
+        {% if unknown %}<p style="margin-top:14px"><a class="btn" href="/request-access?who={{ unknown|urlencode }}">Ask for access</a></p>{% endif %}
+        <p class="hint" style="margin-top:14px">A one-time code goes to the email and the WhatsApp number on your profile. This browser then stays signed in for {{ cfg.LOGIN_DAYS }} days.
+          New here? <a href="/request-access">Ask for access</a>.</p>
+      {% elif mode == 'microsoft' %}
+        <a class="ms-btn" href="/login/microsoft?next={{ request.session.get('login_next', '/')|urlencode }}">
+          <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+          Sign in with Microsoft</a>
+        <p class="hint" style="margin-top:14px">Use your Niveshaay work account. Only people on the user list can get in, and this browser stays signed in.</p>
+      {% else %}
+        <p class="warn-box" style="margin-top:14px">{% if cfg.LOGIN_MODE == 'microsoft' %}Sign-in isn't set up yet. The Microsoft sign-in details need to be added on the server.{% else %}Sign-in codes can't be sent: the portal has no WhatsApp (DOUBLETICK_API_KEY) or email (ZOHO_MAIL_*) settings.{% endif %}</p>
+        <p class="hint">An admin at the computer running the portal can still get in: <code>python tools/login_link.py &lt;username&gt;</code> prints a one-time sign-in link.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

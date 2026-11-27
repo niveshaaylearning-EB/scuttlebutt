@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Admin</h1><div class="sub">Team accounts, data, integrations and activity log</div></div>
+  <a class="btn" href="/admin/backup">Download backup (.zip)</a></div>
+
+<div class="grid g3">
+  <div class="card">
+    <h2>Data</h2>
+    <dl class="kv">
+      {% for k, v in counts.items() %}<dt>{{ k }}s</dt><dd>{{ v }}</dd>{% endfor %}
+      <dt>Stored in</dt><dd><small>{{ data_dir }}</small></dd>
+      <dt>Database</dt><dd><small>{{ db_url }}</small></dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Integrations</h2>
+    <dl class="kv">
+      <dt>Google Maps</dt><dd>{{ '✅ key set' if google else '— not set (using OpenStreetMap)' }}</dd>
+      <dt>Outlook</dt><dd>{{ '✅ Azure app configured' if outlook_enabled else '— not configured' }}</dd>
+      <dt>Power Automate</dt><dd>{{ '✅ flow set (private OneDrive files)' if docs.power_automate else '— not set' }}</dd>
+      <dt>Map pins</dt><dd>{{ geo_progress.remaining }} addresses waiting{% if geo_progress.running %} (working: {{ geo_progress.last }}){% endif %}</dd>
+    </dl>
+    <form method="post" action="/admin/geocode" style="margin-top:10px"><button class="btn sm">Retry addresses that failed</button></form>
+    <div class="hint">Keys go in the <code>.env</code> file next to <code>app.py</code>. Restart the portal after editing it.</div>
+  </div>
+  <div class="card">
+    <h2>Excel workbooks</h2>
+    {% for fn, status in imports.items() %}<div style="margin-bottom:6px"><b>{{ fn }}</b><br><small class="muted">{{ status or 'not imported' }}</small></div>{% endfor %}
+    <form method="post" action="/admin/reimport" data-confirm="Re-read the workbooks? Rows already in the portal are skipped, and only new rows are added.">
+      <button class="btn sm">Re-import new rows</button></form>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px" id="documents">
+  <div class="card-head"><h2>Documents kept in the database</h2>
+    <span class="hint">{{ docs.saved }} saved ({{ docs.size|filesize }}) · linked files re-checked daily (10 MB+ weekly){% if docs.progress.running %} · checking now…{% endif %}</span></div>
+  {% if docs.missing %}
+  <p class="hint" style="margin-top:0">These {{ docs.missing|length }} are still only links. Share private ones as "Anyone with the link" (viewer), or upload the file, then press Try again.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Document</th><th>Idea</th><th>Why there's no copy</th><th></th></tr>
+    {% for d in docs.missing %}
+    <tr><td><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.title }}</a></td>
+      <td>{% if d.project %}<a href="/projects/{{ d.project.id }}#documents">{{ d.project.title }}</a>{% endif %}</td>
+      <td><small>{{ d.copy_note or '' }}</small></td>
+      <td><form method="post" action="/documents/{{ d.id }}/refresh"><input type="hidden" name="next" value="/admin#documents"><button class="btn sm">Try again</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<p class="muted">Every linked document has a saved copy.</p>{% endif %}
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head"><h2>Users</h2></div>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Username</th><th>Email</th><th>WhatsApp</th><th>Role</th><th>Login</th><th>Last login</th><th></th></tr>
+    {% for u in users %}
+    <tr style="{{ '' if u.can_login else 'opacity:.65' }}">
+      <td><b>{{ u.full_name }}</b></td>
+      <td>{{ u.username }}</td>
+      <td>{% if u.can_login %}<form method="post" action="/admin/users/{{ u.id }}" class="inline" style="display:flex;gap:4px">
+          <input type="email" name="email" value="{{ u.email or '' }}" placeholder="email for sign-in codes" style="min-width:220px">
+          <button class="btn sm" name="action" value="email">Save</button></form>
+        {% else %}<small>{{ u.email or '' }}</small>{% endif %}</td>
+      <td>{% if u.can_login %}<form method="post" action="/admin/users/{{ u.id }}" class="inline" style="display:flex;gap:4px">
+          <input type="text" name="whatsapp" value="{{ u.whatsapp or '' }}" placeholder="91…" style="width:135px">
+          <button class="btn sm" name="action" value="whatsapp">Save</button></form>{% endif %}</td>
+      <td>{{ 'Admin' if u.is_admin else 'Analyst' if u.team else 'Outside team' }}</td>
+      <td>{% if u.can_login %}Can sign in{% else %}{{ 'History only' if u.team else 'Access removed' }}{% endif %}</td>
+      <td><small>{{ u.last_login_at|fdate('%d %b %H:%M') if u.last_login_at else 'never' }}</small></td>
+      <td style="white-space:nowrap">
+        <form method="post" action="/admin/users/{{ u.id }}" class="inline">
+          {% if u.id != user.id %}
+          <button class="btn sm ghost" name="action" value="toggle_admin">{{ 'Remove admin' if u.is_admin else 'Make admin' }}</button>
+          <button class="btn sm ghost" name="action" value="toggle_login">{{ 'Remove access' if u.can_login else 'Give access' }}</button>
+          {% if u.can_login and not u.is_admin %}<button class="btn sm ghost" name="action" value="toggle_team" title="On the team = in analyst lists, tagged in the group, can give NiaTech tasks">{{ 'Take off team' if u.team else 'Put on team' }}</button>{% endif %}
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <hr>
+  <h3 style="margin:0 0 8px">Add someone</h3>
+  <form method="post" action="/admin/users" class="filters" style="margin:0">
+    <input type="text" name="full_name" placeholder="Name" required>
+    <input type="email" name="email" placeholder="Email" style="min-width:220px">
+    <input type="tel" name="whatsapp" placeholder="WhatsApp number" style="width:170px">
+    <label class="check"><input type="checkbox" name="team" value="1" checked> On the team</label>
+    <label class="check"><input type="checkbox" name="is_admin" value="1"> Admin</label>
+    <button class="btn primary">Add</button>
+  </form>
+  <div class="hint">People sign in with a one-time code sent to the email and WhatsApp number saved here, so both must be right (each person can change their own number from Settings, with a code). Someone added here can sign in straight away; anyone else asks for access and you approve them below. "On the team" = in analyst lists, tagged in the group, can give NiaTech tasks; others only use the portal. "History only" people are past analysts from the old sheets, kept so their work stays attributed.</div>
+</div>
+
+<div class="card" style="margin-top:16px" id="signins">
+  <div class="card-head"><h2>Access requests and sign-ins</h2>
+    <span class="hint">{% if login_mode() == 'otp' %}Codes by {{ 'email ✅' if signins.mail else 'email: not set up' }} · {{ 'WhatsApp ✅' if signins.whatsapp else 'WhatsApp: not set up' }}{% else %}Sign-in mode: {{ login_mode() }}{% endif %}</span></div>
+  {% if signins.pending %}
+  <p class="hint" style="margin-top:0">People who asked for access and proved both their email and WhatsApp number with a code. Approve = they can sign in (outside the team until you put them on it) and get an email saying so.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Says</th><th>Asked</th><th></th></tr>
+    {% for r in signins.pending %}
+    <tr><td><b>{{ r.name }}</b></td><td>{{ r.email }} <span class="pill green">verified</span></td><td class="mono">+{{ r.phone }} <span class="pill green">verified</span></td><td><small>{{ r.note or '' }}</small></td>
+      <td><small>{{ r.created_at|fdate('%d %b %H:%M') }}</small></td>
+      <td style="white-space:nowrap"><form method="post" action="/admin/access/{{ r.id }}" class="inline">
+        <button class="btn sm primary" name="action" value="approve">Approve</button>
+        <button class="btn sm ghost" name="action" value="deny">Turn down</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<p class="muted" style="margin-top:0">No requests waiting. New requests also come to you by email{{ ' and on WhatsApp' if wa_on }}.</p>{% endif %}
+  <h3 style="margin-top:14px">Recent sign-ins</h3>
+  <div class="table-wrap scroll" style="max-height:320px"><table>
+    <tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>
+    {% for l in signins.recent %}
+    <tr><td class="mono nowrap"><small>{{ l.at|fdate('%d %b %H:%M') }}</small></td><td>{{ l.user.full_name if l.user else '—' }}</td>
+      <td><span class="pill {{ {'login': 'green', 'login refused': 'red', 'access request': 'blue', 'access approved': 'green', 'access denied': 'grey'}.get(l.action, 'grey') }}">{{ {'login': 'signed in', 'login refused': 'refused'}.get(l.action, l.action) }}</span></td>
+      <td><small>{{ l.summary or '' }}</small></td></tr>
+    {% else %}<tr><td colspan="4" class="empty">No sign-ins yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+
+<div class="card" style="margin-top:16px" id="sites">
+  <div class="card-head"><h2>Outside websites</h2><span class="hint">What the portal read today, paced so no site takes the office's address for a bot</span></div>
+  <div class="table-wrap"><table>
+    <tr><th>Site</th><th class="num">Requests today</th><th class="num">Ceiling</th><th class="num">Seconds apart</th><th>Last answer</th><th></th></tr>
+    {% for s in sites %}
+    <tr><td><b>{{ s.site }}</b></td><td class="num">{{ s.today }}</td><td class="num">{{ s.ceiling }}</td><td class="num">{{ '%g'|format(s.gap) }}+</td>
+      <td><small>{{ s.last or '—' }}{% if s.last_at %} at {{ s.last_at[11:16] }}{% endif %}</small></td>
+      <td>{% if s.paused_until %}<span class="pill amber">Paused till {{ s.paused_until.strftime('%d %b %H:%M') }}</span>
+        <form method="post" action="/admin/sites/resume" class="inline"><input type="hidden" name="site" value="{{ s.site }}"><button class="btn sm ghost">Resume now</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">Nothing read yet today.</td></tr>{% endfor %}
+  </table></div>
+  <div class="hint">NSE and BSE are never contacted: prices come from Yahoo Finance, results and filings from Screener. One request at a time per site, a few seconds apart, with a daily ceiling. A site that answers "slow down" (429 / 403 / 503) is left alone for 30 minutes, doubling each time it happens again, up to a day. Prices are read every 30 minutes in market hours.</div>
+</div>
+
+<div class="card" style="margin-top:16px" id="updates">
+  <div class="card-head"><h2>WhatsApp updates: "{{ wa_group }}"</h2>
+    {% if wa_on %}<form method="post" action="/admin/updates" class="inline"><button class="btn sm {{ 'primary' if wa_paused else '' }}" name="action" value="pause">{{ 'Resume' if wa_paused else 'Pause' }}</button></form>{% endif %}</div>
+  {% if not wa_on %}<p class="muted">Off. Needs the EVOLUTION_* lines in .env, and WHATSAPP_UPDATES not set to 0.</p>
+  {% else %}
+  <p style="margin-top:0">{% if wa_paused %}<span class="pill red">Paused</span> NiaTech isn't reading or posting.{% else %}<span class="pill green">On</span> NiaTech reads the group and team members' direct messages every minute.{% endif %}
+    {% if wa_status.last_loop %}<small class="muted">Last check {{ wa_status.last_loop.strftime('%H:%M') }}.</small>{% endif %}
+    {% if wa_status.last_error %}<br><span class="pill amber">Problem</span> <small>{{ wa_status.last_error }}</small>{% endif %}</p>
+  <form method="post" action="/admin/updates">
+    <div class="form-grid3">
+      <div class="field"><label>Office hours end</label><input type="time" name="office_end" value="{{ upd.office_end }}"></div>
+      <div class="field"><label>Remind this many minutes before</label><input type="number" name="remind_before_min" min="10" max="240" value="{{ upd.remind_before_min }}"></div>
+      <div class="field"><label>Morning news at</label><input type="time" name="news_at" value="{{ upd.news_at }}"></div>
+      <div class="field"><label>Day's follow-ups at</label><input type="time" name="followups_at" value="{{ upd.followups_at }}"></div>
+      <div class="field full"><label>News on</label>{% for d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}<label class="check"><input type="checkbox" name="news_days" value="{{ d }}" {{ 'checked' if d in upd.news_days.split(',') }}> {{ d }}</label>{% endfor %}</div>
+      <div class="field full"><label>Follow-ups on (working days)</label>{% for d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}<label class="check"><input type="checkbox" name="workdays" value="{{ d }}" {{ 'checked' if d in upd.workdays.split(',') }}> {{ d }}</label>{% endfor %}</div>
+    </div>
+    <button class="btn sm primary">Save</button>
+  </form>
+  <div class="hint">A deadline with no time ("by Friday") means office close that day. Reminders always go out before office hours end. Only one running copy of the portal should have this on: turn it off on the laptop (WHATSAPP_UPDATES=0) once the server is live.</div>
+  <h3 style="margin-top:14px">Last messages</h3>
+  <div class="table-wrap scroll" style="max-height:300px"><table>
+    <tr><th>When</th><th>What</th><th>Status</th></tr>
+    {% for m in outbox %}<tr><td class="mono nowrap"><small>{{ (m.sent_at or m.send_after)|fdate('%d %b %H:%M') }}</small></td>
+      <td><small>{{ m.text[:140] }}{% if m.text|length > 140 %}…{% endif %}</small></td>
+      <td><span class="pill {{ {'sent': 'green', 'pending': 'blue', 'failed': 'red'}.get(m.status, 'grey') }}">{{ m.status }}</span>{% if m.error %}<br><small class="muted">{{ m.error[:80] }}</small>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">Nothing sent yet.</td></tr>{% endfor %}
+  </table></div>
+  {% endif %}
+</div>
+
+<div class="card" style="margin-top:16px" id="alerts">
+  <h2>Price alerts</h2>
+  <p class="hint" style="margin-top:0">For listed companies on <a href="/coverage">Companies we track</a>. Prices are read every 30 minutes in market hours and once after the close; results, calls and filings every evening.
+    {% if markets.prices_at %}Last price read {{ markets.prices_at.strftime('%d %b %H:%M') }}.{% endif %}{% if markets.note %} <span class="pill amber">Problem</span> {{ markets.note }}{% endif %}</p>
+  <form method="post" action="/admin/alerts">
+    <div class="form-grid3">
+      <div class="field"><label>Big move: a day's change of at least (%)</label><input type="number" name="day_pct" step="0.5" min="1" value="{{ alerts.day_pct }}"></div>
+      <div class="field"><label>Unusual move: this many times the stock's usual daily move</label><input type="number" name="sigma" step="0.1" min="1" value="{{ alerts.sigma }}">
+        <div class="hint">Usual = standard deviation of its last 60 days. Only counts at 3% or more.</div></div>
+      <div class="field"><label>Week: a 7-day change of at least (%)</label><input type="number" name="week_pct" step="1" min="2" value="{{ alerts.week_pct }}"></div>
+      <div class="field"><label>Volume: this many times its 20-day average</label><input type="number" name="volume_x" step="0.5" min="1.5" value="{{ alerts.volume_x }}"></div>
+      <div class="field"><label>…and worth at least (₹ lakh traded)</label><input type="number" name="min_value_lakh" step="1" min="0" value="{{ alerts.min_value_lakh }}"></div>
+      <div class="field"><label>Send alerts on WhatsApp to</label><select name="to">{% for k, l in [('group', 'The team group'), ('me', "Admins' own chats (Rohit)"), ('off', 'Nobody (portal only)')] %}<option value="{{ k }}" {{ 'selected' if alerts.to == k }}>{{ l }}</option>{% endfor %}</select></div>
+    </div>
+    <button class="btn sm primary">Save</button>
+    <span class="hint">New 52-week highs / lows and a new quarter's results are always flagged.</span>
+  </form>
+</div>
+
+<div class="card" style="margin-top:16px" id="ai">
+  <div class="card-head"><h2>AI brain (OpenRouter)</h2>
+    {% if ai.key and ai.env_on %}<form method="post" action="/admin/ai" class="inline"><button class="btn sm {{ '' if ai.on else 'primary' }}" name="action" value="toggle">{{ 'Switch off' if ai.on else 'Switch on' }}</button></form>{% endif %}</div>
+  {% if not ai.key %}<p class="muted">Off. Needs OPENROUTER_API_KEY (or Open_Router_API) in .env.</p>
+  {% elif not ai.env_on %}<p class="muted">Off: SB_AI=0 in .env.</p>
+  {% else %}
+  <p style="margin-top:0">{% if ai.on %}<span class="pill green">On</span> NiaTech reads messages, answers questions and checks the news with it.{% else %}<span class="pill red">Off</span> NiaTech uses its plain rules.{% endif %}
+    This month <b>${{ '%.2f'|format(ai.spent) }}</b> of a ${{ '%g'|format(ai.budget) }} budget{% if ai.credit and ai.credit.limit_remaining is not none %} · credit left on the key ${{ '%.2f'|format(ai.credit.limit_remaining) }}{% if ai.credit.limit %} of ${{ '%g'|format(ai.credit.limit) }}{% endif %}{% endif %}.
+    {% if ai.status.last_error %}<br><span class="pill amber">Problem</span> <small>{{ ai.status.last_error }}</small>{% endif %}</p>
+  <div class="table-wrap"><table>
+    <tr><th>Job</th><th>Level</th><th>Goes to now, then the fallbacks</th></tr>
+    {% for j in ai.plan %}<tr><td><b>{{ j.job }}</b><br><small class="muted">{{ j.about }}</small></td>
+      <td>{{ j.level }}{% if j.now != j.level %}<br><span class="pill amber">{{ j.now or 'paused' }} (budget)</span>{% endif %}</td>
+      <td><small>{% for m in j.models[:3] %}{{ m }}{{ ' → ' if not loop.last }}{% else %}none{% endfor %}</small></td></tr>{% endfor %}
+  </table></div>
+  <form method="post" action="/admin/ai" style="margin-top:12px">
+    <div class="form-grid3">
+      <div class="field"><label>Monthly budget (US$)</label><input type="number" name="budget" min="1" max="500" step="1" value="{{ '%g'|format(ai.budget) }}">
+        <div class="hint">Past 80% the jobs drop a level; past 100% NiaTech goes back to its plain rules until the 1st.</div></div>
+      {% for lv in ai.levels %}<div class="field"><label>Put first at "{{ lv }}" (optional)</label><input type="text" name="model_{{ lv }}" value="{{ ai.own[lv] }}" placeholder="{{ ai.defaults[lv][0] }}">
+        <div class="hint">An OpenRouter model id. Now: {{ ai.defaults[lv]|join(', ') }}.</div></div>{% endfor %}
+    </div>
+    <button class="btn sm primary">Save</button>
+  </form>
+  {% if wa_on %}<form method="post" action="/admin/ai" class="inline" data-confirm="Post a message in the group about what NiaTech can do now?" style="margin-top:8px">
+    <button class="btn sm" name="action" value="announce">Tell the group what NiaTech can do now</button></form>{% endif %}
+  <div class="hint">Each job picks its model on every call: the first at its level that OpenRouter offers today, can return what the job needs and fits the text; the next two are fallbacks if it's down or busy. An answer that comes back broken or unsure is asked again one level up. A question picks its level from how hard it is: a lookup goes fast, an analysis balanced, "think it through" deep. Only providers that don't keep or train on what's sent are used.</div>
+  {% if ai.by_model %}<h3 style="margin-top:14px">This month by model</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Model</th><th>Level</th><th class="num">Calls</th><th class="num">Cost</th></tr>
+    {% for m, lv, n, cost in ai.by_model %}<tr><td><small>{{ m or '—' }}</small></td><td>{{ lv }}</td><td class="num">{{ n }}</td><td class="num">${{ '%.4f'|format(cost or 0) }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  <h3 style="margin-top:14px">Last calls</h3>
+  <div class="table-wrap scroll" style="max-height:300px"><table>
+    <tr><th>When</th><th>Job</th><th>Model</th><th class="num">Tokens in / out</th><th class="num">Cost</th><th class="num">Seconds</th></tr>
+    {% for c in ai.calls %}<tr><td class="mono nowrap"><small>{{ c.at|fdate('%d %b %H:%M') }}</small></td><td>{{ c.job }}<br><small class="muted">{{ c.level }}</small></td>
+      <td><small>{{ c.model or '—' }}</small>{% if not c.ok %} <span class="pill red">failed</span>{% endif %}{% if c.note %}<br><small class="muted">{{ c.note[:120] }}</small>{% endif %}</td>
+      <td class="num"><small>{{ c.tokens_in or 0 }} / {{ c.tokens_out or 0 }}</small></td><td class="num"><small>${{ '%.5f'|format(c.cost or 0) }}</small></td><td class="num"><small>{{ '%.1f'|format((c.ms or 0) / 1000) }}</small></td></tr>
+    {% else %}<tr><td colspan="6" class="empty">No calls yet.</td></tr>{% endfor %}
+  </table></div>
+  {% endif %}
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Activity log (last 200)</h2>
+  <div class="table-wrap scroll" style="max-height:420px"><table>
+    <tr><th>When</th><th>Who</th><th>Action</th><th>What</th></tr>
+    {% for l in logs %}
+    <tr><td class="mono"><small>{{ l.at|fdate('%d %b %H:%M') }}</small></td><td>{{ l.user.full_name if l.user else 'system' }}</td>
+      <td><span class="tag">{{ l.action }}</span> {{ l.entity }}</td>
+      {% set base = {'contact': '/contacts/', 'meeting': '/contacts/', 'project': '/projects/', 'event': '/events/', 'company': '/companies/'}.get(l.entity) %}
+      <td><small>{% if base and l.entity_id and l.action != 'delete' %}<a href="{{ base }}{{ l.entity_id }}">{{ l.summary or 'open' }}</a>{% else %}{{ l.summary or '' }}{% endif %}</small></td></tr>
+    {% else %}<tr><td colspan="4" class="empty">Nothing logged yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endblock %}

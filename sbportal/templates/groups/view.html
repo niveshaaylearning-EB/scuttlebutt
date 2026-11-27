@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ g.name }}{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><a class="hint" href="/groups">← Groups</a><h1>{{ g.name }}</h1>
+    <div class="sub">Store pages are re-read every {{ refresh_days }} days. A store missing twice in a row counts as closed. If a page suddenly lists far fewer stores, no closures are marked, because that's usually the website, not real closures.
+      {% if progress.running %}<br><span class="pill blue">Refreshing</span> {{ progress.current or '' }}…{% endif %}</div></div>
+  <div class="actions">
+    <a class="btn" href="/companies?view=map&group={{ g.id }}">⌖ Map</a>
+    <form method="post" action="/groups/{{ g.id }}/refresh" class="inline"><button class="btn" {{ 'disabled' if progress.running }}>↻ Refresh now</button></form>
+    <button class="btn primary" data-open="add-co">+ Add companies</button>
+  </div>
+</div>
+
+<div class="card" style="padding:0"><div class="table-wrap"><table>
+  <tr><th>Company</th><th class="num">Stores now</th><th class="num">States</th><th class="num">Opened 15d / 30d / 90d</th><th class="num">Closed 15d / 30d / 90d</th><th style="min-width:260px">Store page (re-read every {{ refresh_days }} days)</th><th>Last read</th><th></th></tr>
+  {% for c in g.companies %}{% set s = stats[c.id] %}
+  <tr>
+    <td><a class="co" href="/companies/{{ c.id }}">{{ c.name }}</a></td>
+    <td class="num"><b>{{ s.open }}</b>{% if s.closed %}<div class="hint">{{ s.closed }} closed</div>{% endif %}</td>
+    <td class="num">{{ s.states }}</td>
+    <td class="num up">{{ s.o15 }} / {{ s.o30 }} / {{ s.o90 }}</td>
+    <td class="num down">{{ s.c15 }} / {{ s.c30 }} / {{ s.c90 }}</td>
+    <td><form method="post" action="/companies/{{ c.id }}/store-url" style="display:flex;gap:4px">
+        <input type="hidden" name="next" value="/groups/{{ g.id }}"><input type="hidden" name="refresh_now" value="1">
+        <input type="text" name="store_url" value="{{ c.store_url or '' }}" placeholder="https://brand.com/store-locator"><button class="btn sm">Save</button></form>
+      {% if c.last_store_refresh_note %}<div class="hint">{{ c.last_store_refresh_note }}</div>{% endif %}</td>
+    <td class="nowrap"><small>{{ c.last_store_refresh_at|fdate('%d %b') if c.last_store_refresh_at else 'not yet' }}</small></td>
+    <td><form method="post" action="/groups/{{ g.id }}/remove/{{ c.id }}" data-confirm="Remove {{ c.name }} from this group? Its stores stay." class="inline"><button class="btn sm ghost" title="Remove from group">✕</button></form></td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="empty">No companies in this group yet.</td></tr>{% endfor %}
+</table></div></div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-head"><h2>Openings & closures</h2>
+      <form method="get" class="inline" style="display:flex;gap:6px">
+        <select name="kind" onchange="this.form.submit()"><option value="">All</option>{% for k in ('opened', 'closed', 'reopened') %}<option value="{{ k }}" {{ 'selected' if qp.get('kind') == k }}>{{ k|capitalize }}</option>{% endfor %}</select>
+        <select name="days" onchange="this.form.submit()">{% for d in (15, 30, 90, 365) %}<option value="{{ d }}" {{ 'selected' if days == d }}>{{ d }} days</option>{% endfor %}</select>
+      </form></div>
+    <div class="scroll" style="max-height:520px">
+    {% for ch in feed %}
+    <div class="chg"><span class="pill {{ 'green' if ch.kind != 'closed' else 'red' }}">{{ ch.kind }}</span>
+      <b>{{ ch.company.name }}</b> · {% if ch.location_id %}{{ ch.name }}{% else %}{{ ch.name }}{% endif %}<small class="muted"> · {{ ch.city or '' }}{% if ch.state %}, {{ ch.state }}{% endif %} · {{ ch.at|fdate('%d %b %Y') }}</small></div>
+    {% else %}<p class="muted">No changes in this period. The first read of each store page is the starting point.</p>{% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <h2>Stores by state</h2>
+    <div class="table-wrap scroll" style="max-height:520px"><table class="mini">
+      <tr><th>State</th>{% for c in g.companies %}<th class="num">{{ c.name }}</th>{% endfor %}</tr>
+      {% for st in states %}<tr><td>{{ st }}</td>{% for c in g.companies %}<td class="num">{{ by_state[st].get(c.id, '') }}</td>{% endfor %}</tr>{% endfor %}
+    </table></div>
+  </div>
+</div>
+
+<form method="post" action="/groups/{{ g.id }}/rename" class="filters" style="margin-top:16px">
+  <input type="text" name="name" value="{{ g.name }}">
+  <button class="btn sm">Rename</button>
+  <button class="btn sm danger" name="delete" value="1" onclick="return confirm('Delete the group {{ g.name }}? Companies and stores stay.')">Delete group</button>
+</form>
+
+<dialog id="add-co">
+  <form method="post" action="/groups/{{ g.id }}/add">
+    <div class="dh"><b>Add to {{ g.name }}</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db"><div class="field"><label>Companies, one per line or comma separated</label><textarea name="companies" required></textarea></div>
+      <div class="hint">New names are added as companies and their stores are found automatically.</div></div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>
+{% endblock %}

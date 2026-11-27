@@ -1,0 +1,32 @@
+{% macro pill(text, cls=None) -%}
+  {% if text %}<span class="pill {{ cls or (text|status_class) }}">{{ text }}</span>{% endif %}
+{%- endmacro %}
+
+{# people are always shown by full name, never initials #}
+{% macro names(users, limit=4) -%}
+  <span class="chips">
+  {% for u in users[:limit] %}<span class="chip {{ '' if u.can_login else 'past' }}">{{ u.full_name }}</span>{% endfor %}
+  {% if users|length > limit %}<span class="chip" title="{{ users[limit:]|map(attribute='full_name')|join(', ') }}">+{{ users|length - limit }}</span>{% endif %}
+  </span>
+{%- endmacro %}
+
+{% macro avatars(users, limit=4) -%}{{ names(users, limit) }}{%- endmacro %}
+
+{% macro options(items, selected, blank=None) -%}
+  {% if blank is not none %}<option value="">{{ blank }}</option>{% endif %}
+  {% for it in items %}<option value="{{ it }}" {{ 'selected' if it == selected else '' }}>{{ it }}</option>{% endfor %}
+{%- endmacro %}
+
+{% macro phone_link(phone) -%}
+  {% if phone %}<a href="tel:{{ phone|tel }}">{{ phone }}</a>{% endif %}
+{%- endmacro %}
+
+{% macro pager(page, pages) -%}
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn sm" href="{{ page_args(request, page=page-1) }}">← Prev</a>{% endif %}
+    <span class="btn sm ghost">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn sm" href="{{ page_args(request, page=page+1) }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+{%- endmacro %}

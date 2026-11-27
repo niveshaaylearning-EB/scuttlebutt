@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Check idea names{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="hint" href="/tracker">← Ideas tracker</a><h1>Check idea names</h1>
+    <div class="sub">Listed companies take their official name from Screener (and their NSE/BSE code). Private companies get their spelling checked online. New ideas are corrected as they're added. This page is for the ones already on the list: tick the corrections you want.</div></div>
+  <div class="actions"><form method="post" action="/ideas/names/check" class="inline"><button class="btn {{ '' if review.rows else 'primary' }}" {{ 'disabled' if review.running }}>{{ 'Checking…' if review.running else '↻ Check all names' }}</button></form></div>
+</div>
+{% if review.running %}<div class="flash warn" data-poll="/ideas/names/status">Checking {{ review.done }} of {{ review.total }} names. The page refreshes when it's done.</div>{% endif %}
+
+{% if review.rows %}
+<form method="post" action="/ideas/names/apply">
+<div class="card" style="padding:0"><div class="table-wrap"><table>
+  <tr><th><input type="checkbox" checked onclick="document.querySelectorAll('input[name=pid]').forEach(c => c.checked = this.checked)"></th><th>Now</th><th>Corrected</th><th>Source</th></tr>
+  {% for r in review.rows %}
+  <tr><td><input type="checkbox" name="pid" value="{{ r.pid }}" checked></td>
+    <td>{{ r.old }}</td><td><b>{{ r.name }}</b></td>
+    <td>{% if r.listed %}<span class="pill green">Listed</span> <small><a href="{{ r.screener_url }}" target="_blank" rel="noopener">Screener · {{ r.ticker }}</a></small>{% else %}<span class="pill grey">Private</span> <small class="muted">spelling</small>{% endif %}</td></tr>
+  {% endfor %}
+</table></div></div>
+<button class="btn primary" style="margin-top:10px">Rename ticked ideas</button>
+<span class="hint">The Sampling company is renamed too when it had the same name.</span>
+</form>
+{% elif review.at %}<div class="card empty">All names look right ({{ review.total }} checked {{ review.at.strftime('%d %b %H:%M') }}).</div>
+{% elif not review.running %}<div class="card empty">Click <b>Check all names</b> to look up every idea (takes about a minute).</div>{% endif %}
+{% endblock %}

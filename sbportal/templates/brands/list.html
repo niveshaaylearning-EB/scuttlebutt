@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Brand tracker{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Brand tracker</h1>
+    <div class="sub">Each company we track, next to its peers, month by month: <b>Amazon sales</b> (from the files you upload), <b>Google search interest</b> (Google Trends, read monthly), <b>Google reviews</b> across its stores (more reviews = more footfall), and its <b>store count</b>.
+      {% if progress.running %}<br><span class="pill blue">Reading Google Trends…</span>{% endif %}
+      {% if progress.error %}<br><span class="pill amber">Google Trends</span> <small>{{ progress.error }}</small>{% endif %}</div></div>
+  <div class="actions">
+    <form method="post" action="/brands/trends-refresh" class="inline"><button class="btn" {{ 'disabled' if progress.running }}>↻ Google Trends now</button></form>
+    <button class="btn primary" data-open="upload">⬆ Upload Amazon sales</button>
+  </div>
+</div>
+
+{% if not google %}<div class="flash warn">Google reviews need the Google Maps key (Places API). Google's free monthly allowance covers us. Once the key is in <code>.env</code>, every store refresh also updates each store's rating and review count, and the monthly review numbers start filling in.</div>{% endif %}
+
+<div class="brand-grid">
+  {% for s in cards %}{% set c = s.company %}
+  <a class="lib-card brand-card" href="/brands/{{ c.id }}">
+    <div class="lib-top"><h3 style="margin:0">{{ c.name }}</h3>{% if c.industry %}<span class="lib-sector c0">{{ c.industry }}</span>{% endif %}</div>
+    <div class="bstats">
+      <div><span>Amazon{% if s.amazon %} · {{ s.amazon.month|fdate('%b %y') }}{% endif %}</span>
+        {% if s.amazon %}<b>{{ SBfmt(s.amazon.revenue, 'inr') if s.amazon.revenue else SBfmt(s.amazon.units) ~ ' units' }}</b>
+          {% if s.amazon.mom is not none %}<em class="{{ 'up' if s.amazon.mom >= 0 else 'down' }}">{{ '▲' if s.amazon.mom >= 0 else '▼' }} {{ '%.0f'|format(s.amazon.mom|abs) }}% MoM</em>{% endif %}
+        {% else %}<b class="muted">–</b>{% endif %}</div>
+      <div><span>Search interest{% if s.trend %} · {{ s.trend.term }}{% endif %}</span>
+        {% if s.trend and s.trend.momentum is not none %}<b class="{{ 'up' if s.trend.momentum >= 0 else 'down' }}">{{ '▲' if s.trend.momentum >= 0 else '▼' }} {{ '%.0f'|format(s.trend.momentum|abs) }}%</b><em class="muted">3 mo vs prior 3</em>
+        {% else %}<b class="muted">–</b>{% endif %}</div>
+      <div><span>Google reviews</span>
+        {% if s.reviews %}<b>{{ SBfmt(s.reviews.total) }}</b>{% if s.reviews.added %}<em class="up">+{{ SBfmt(s.reviews.added) }} this month</em>{% endif %}
+        {% else %}<b class="muted">–</b>{% endif %}</div>
+      <div><span>Stores</span><b>{{ s.stores or '–' }}</b></div>
+    </div>
+    {% if s.trend %}<div class="spark"><canvas id="sp{{ c.id }}"></canvas></div>{% endif %}
+  </a>
+  {% else %}<div class="card empty">No companies tracked yet. Ideas, recurring companies and store groups show up here.</div>{% endfor %}
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Uploaded sales files</h2>
+  <div class="table-wrap"><table>
+    <tr><th>File</th><th>Platform</th><th>What was read</th><th>By</th><th>When</th><th></th></tr>
+    {% for u in uploads %}<tr><td>{{ u.filename }}</td><td>{{ u.platform }}</td><td><small>{{ u.note or '' }}</small></td>
+      <td>{{ u.uploaded_by.full_name if u.uploaded_by else '' }}</td><td class="nowrap"><small>{{ u.uploaded_at|fdate('%d %b %H:%M') }}</small></td>
+      <td>{% if user.is_admin %}<form method="post" action="/brands/uploads/{{ u.id }}/delete" data-confirm="Remove {{ u.filename }} and its rows?" class="inline"><button class="btn sm ghost">✕</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">No files yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+
+<dialog id="upload">
+  <form method="post" action="/brands/upload" enctype="multipart/form-data">
+    <div class="dh"><b>Upload Amazon sales</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <input type="file" name="file" accept=".xlsx,.xlsm,.csv" multiple required>
+      <p class="hint">Any layout works:</p>
+      <ul class="hint" style="margin-top:0">
+        <li><b>One row per product per month</b>: Month · Brand · Product (or ASIN) · Units and/or Sales, plus optionally Price, Rating, Reviews, BSR, Company.</li>
+        <li><b>Products down, months across</b>: Brand / Product, then a column per month (Apr-26, May-26, …).</li>
+      </ul>
+      <p class="hint">Uploading the same product and month again replaces the old figure, so a fresh export can just be uploaded again.</p>
+      <div class="form-grid">
+        <div class="field"><label>Company, if the file doesn't say</label><select name="company_id"><option value="">Work it out from the brand</option>{% for co in companies %}<option value="{{ co.id }}">{{ co.name }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Platform</label><select name="platform"><option>Amazon</option><option>Flipkart</option><option>Nykaa</option><option>Blinkit</option><option>Other</option></select></div>
+        <div class="field"><label>Month columns hold</label><select name="metric"><option value="units">Units sold</option><option value="revenue">Sales (₹)</option></select></div>
+      </div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Upload</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/charts.js?v=4"></script>
+<script>
+  {% for s in cards %}{% if s.trend %}SBChart.spark('sp{{ s.company.id }}', {{ s.trend.spark|tojson }});{% endif %}{% endfor %}
+</script>
+{% endblock %}

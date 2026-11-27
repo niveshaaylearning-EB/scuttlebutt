@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, names %}
+{% block title %}Ideas tracker{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+{% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+{% macro latest_note(r) -%}
+  {% set real = r.notes|rejectattr('body', 'startswith', 'Stage changed')|rejectattr('body', 'startswith', 'Status changed')|list %}
+  {% if real %}{% set n = real[0] %}<div class="cmt">{{ n.body[:140] }}{% if n.body|length > 140 %}…{% endif %}</div>
+    <div class="cmt-meta">{{ n.author.full_name if n.author else 'Team' }}, {{ n.created_at|fdate('%d %b %Y') }}</div>{% endif %}
+  <form method="post" action="/projects/{{ r.id }}/notes" class="note-form">
+    <input type="hidden" name="next" value="{{ here }}">
+    <input type="text" name="body" placeholder="{{ 'Add comment' if not real else 'Add update…' }}" required>
+  </form>
+{%- endmacro %}
+{% macro files(r) -%}
+  {% for doc in r.documents %}
+    <div class="file-chip">
+      {% if doc.has_file %}<a href="/documents/{{ doc.id }}/download" target="_blank" title="{{ doc.title }} · {{ doc.size|filesize }}{% if doc.url %} · saved copy, updated daily{% endif %}">📄 {{ doc.title }}</a>
+      {% elif doc.url %}<a href="{{ doc.url }}" target="_blank" rel="noopener" title="Not saved yet{{ ': ' ~ doc.copy_note if doc.copy_note else '' }}">🔗 {{ doc.title }}</a>{% else %}<span>{{ doc.title }}</span>{% endif %}
+      <form method="post" action="/documents/{{ doc.id }}/delete" class="inline" data-confirm="Remove {{ doc.title }}?"><input type="hidden" name="next" value="{{ here }}"><button class="x" title="Remove">✕</button></form>
+    </div>
+  {% endfor %}
+  <form method="post" action="/projects/{{ r.id }}/documents" enctype="multipart/form-data" class="inline">
+    <input type="hidden" name="next" value="{{ here }}">
+    <label class="btn sm upl">+ Upload<input type="file" name="files" multiple data-autosubmit hidden></label>
+  </form>
+{%- endmacro %}
+{% macro analyst_picker(r) -%}
+  <details class="pick">
+    <summary data-analysts>{% for a in r.analysts %}<span class="chip">{{ a.full_name }}</span>{% else %}<span class="btn sm">Assign</span>{% endfor %}</summary>
+    <form data-autosave action="/ideas/{{ r.id }}/analysts" class="pick-menu">
+      {% set ids = r.analysts|map(attribute='id')|list %}
+      {% for u in team %}<label class="check" style="display:flex"><input type="checkbox" name="analyst_ids" value="{{ u.id }}" {{ 'checked' if u.id in ids }}> {{ u.full_name }}</label>{% endfor %}
+    </form>
+  </details>
+{%- endmacro %}
+{% macro sector_cell(r) -%}
+  <form data-autosave action="/ideas/{{ r.id }}/set" class="sector-cell">
+    <input type="text" name="industry" value="{{ r.industry or '' }}" placeholder="Add sector" list="sector-list" class="plain strong">
+    <input type="text" name="about" value="{{ r.about or '' }}" placeholder="What they do" class="plain small">
+  </form>
+{%- endmacro %}
+
+<div class="page-head">
+  <div><h1>Ideas tracker</h1>
+    <div class="sub">One list of every idea. New ideas open and close whenever. The ones we act on move to the recurring list.</div></div>
+  <div class="actions">
+    <a class="btn" href="/ideas/names">Check names</a>
+    <a class="btn" href="/ideas/export.xlsx?period={{ period if period != 'now' else '' }}">⬇ Export {{ period_label if tab == 'new' else current_q }} for review</a>
+    <button class="btn" data-open="add-rec">+ Recurring</button>
+    <button class="btn primary" data-open="add-new">+ New idea</button>
+  </div>
+</div>
+
+<div class="tabs">
+  <a href="/tracker?tab=new" class="{{ 'on' if tab == 'new' }}">New ideas <span class="pill grey">{{ n_new }}</span></a>
+  <a href="/tracker?tab=recurring" class="{{ 'on' if tab == 'recurring' }}">Recurring <span class="pill grey">{{ n_rec }}</span></a>
+</div>
+
+{% if tab == 'new' %}
+<div class="stage-cards">
+  {% for st in stages %}
+  <a class="stage-card s{{ loop.index0 }} {{ 'on' if qp.get('stage') == st }}" href="{{ page_args(request, stage=(None if qp.get('stage') == st else st)) }}">
+    <span>{{ st }}</span><b>{{ stage_counts.get(st, 0) }}</b></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="people">
+  <span class="people-label">SB team</span>
+  {% for pp in people %}
+  <a class="person {{ 'on' if qp.get('analyst') == pp.user.id|string }}" href="{{ page_args(request, analyst=(None if qp.get('analyst') == pp.user.id|string else pp.user.id)) }}">
+    <span>{{ pp.user.full_name }}</span><b>{{ pp.new if tab == 'new' else pp.rec }}</b>
+    <small>{{ 'open new ideas' if tab == 'new' else 'recurring owned' }}</small></a>
+  {% endfor %}
+</div>
+
+<form class="filters" method="get">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <input type="search" name="q" value="{{ qp.get('q','') }}" placeholder="Search company, sector or comments">
+  <select name="period">
+    {% if tab == 'recurring' %}<option value="now" {{ 'selected' if period == 'now' }}>As on today</option>{% endif %}
+    <optgroup label="Quarter">{% for q in periods.quarters %}<option value="q:{{ q }}" {{ 'selected' if period == 'q:' ~ q }}>{{ q }}{{ ' (current)' if q == current_q }}</option>{% endfor %}</optgroup>
+    <optgroup label="Month">{% for m in periods.months %}<option value="m:{{ m }}" {{ 'selected' if period == 'm:' ~ m }}>{{ m }}</option>{% endfor %}</optgroup>
+    <option value="all" {{ 'selected' if period == 'all' }}>All time</option>
+  </select>
+  <select name="sector">{{ options(sectors, qp.get('sector'), 'All sectors') }}</select>
+  {% for k in ('stage', 'state', 'analyst') %}{% if qp.get(k) %}<input type="hidden" name="{{ k }}" value="{{ qp.get(k) }}">{% endif %}{% endfor %}
+  <button class="btn">Filter</button>
+  {% if qp|length > 1 %}<a class="btn ghost" href="/tracker?tab={{ tab }}">Clear</a>{% endif %}
+  <span class="hint" style="margin-left:auto">Showing {{ period_label }} · changes save automatically</span>
+</form>
+
+<div class="card" style="padding:0">
+<div class="table-wrap">
+{% if tab == 'new' %}
+<table class="tracker">
+  <tr><th>#</th><th style="min-width:170px">Company</th><th style="min-width:170px">Sector</th><th style="min-width:170px">Stage</th><th>Analysts</th><th style="min-width:200px">Comment</th><th style="min-width:180px">Files</th><th>Opened</th><th>Closed</th><th></th></tr>
+  {% for r in rows %}
+  <tr class="{{ 'closed' if r.status == 'Closed' }}">
+    <td class="muted">{{ loop.index }}</td>
+    <td><a class="co" href="/projects/{{ r.id }}">{{ r.title }}</a>
+      <div class="hint">{{ r.documents|length }} file{{ '' if r.documents|length == 1 else 's' }}{% if r.is_recurring %} · <span class="pill teal">on recurring list</span>{% endif %}</div></td>
+    <td>{{ sector_cell(r) }}</td>
+    <td>
+      {% set idx = stages.index(r.status) if r.status in stages else 0 %}
+      <div class="stagebar" data-stagebar>{% for st in stages %}<i class="{{ 'on' if loop.index0 <= idx }}"></i>{% endfor %}</div>
+      <form data-autosave action="/ideas/{{ r.id }}/stage">
+        <select name="stage" class="plain-select">{{ options(stages, r.status) }}</select>
+      </form>
+    </td>
+    <td>{{ analyst_picker(r) }}</td>
+    <td>{{ latest_note(r) }}</td>
+    <td>{{ files(r) }}</td>
+    <td class="mono nowrap"><small>{{ r.start_date|fdate('%d %b %y') }}</small></td>
+    <td class="mono nowrap"><small data-closed>{{ r.end_date|fdate('%d %b %y') }}</small></td>
+    <td>
+      <details class="pick menu"><summary class="btn sm ghost">⋯</summary>
+        <div class="pick-menu right">
+          {% if not r.is_recurring %}<form method="post" action="/ideas/{{ r.id }}/to-recurring" data-confirm="Move {{ r.title }} to the recurring list? The new idea will be closed."><button class="linkbtn">↻ Move to recurring</button></form>{% endif %}
+          <a class="linkbtn" href="/projects/{{ r.id }}#cloud">☁ Link Drive / OneDrive files</a>
+          <a class="linkbtn" href="/ideas/{{ r.id }}/stores">⌖ Stores & sampling</a>
+          <a class="linkbtn" href="/projects/{{ r.id }}">Open full page</a>
+          <form method="post" action="/ideas/{{ r.id }}/delete" data-confirm="Delete {{ r.title }} completely?"><button class="linkbtn danger">Delete</button></form>
+        </div></details>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="10" class="empty">No new ideas in {{ period_label }}. Click <b>+ New idea</b> to add one.</td></tr>{% endfor %}
+</table>
+{% else %}
+<table class="tracker">
+  <tr><th>#</th><th style="min-width:170px">Company</th><th style="min-width:170px">Sector</th><th>Owner</th><th>Frequency</th><th style="min-width:150px">Last SB update</th><th style="min-width:200px">Comment</th><th style="min-width:180px">Files</th><th>Since</th><th></th></tr>
+  {% for r in rows %}
+  {% set lu = r.last_update %}
+  <tr>
+    <td class="muted">{{ loop.index }}</td>
+    <td><a class="co" href="/projects/{{ r.id }}">{{ r.title }}</a><div class="hint">{{ r.documents|length }} file{{ '' if r.documents|length == 1 else 's' }}</div></td>
+    <td>{{ sector_cell(r) }}</td>
+    <td><form data-autosave action="/ideas/{{ r.id }}/set"><select name="owner_id" class="plain-select"><option value="">— assign —</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if r.owner_id == u.id }}>{{ u.full_name }}</option>{% endfor %}</select></form></td>
+    <td><form data-autosave action="/ideas/{{ r.id }}/set" data-reload><select name="frequency" class="plain-select small">{{ options(cfg.RECURRING_FREQUENCIES, r.frequency or 'Quarterly') }}</select></form></td>
+    <td class="nowrap">{% if lu %}<b>{{ lu.at|fdate('%d %b %Y') }}</b><div class="cmt-meta">{{ lu.who }} · {{ lu.at|relday }}</div>{% else %}<span class="muted">No update yet</span>{% endif %}</td>
+    <td>{{ latest_note(r) }}</td>
+    <td>{{ files(r) }}</td>
+    <td class="mono nowrap"><small>{{ r.recurring_since|fdate('%b %y') }}</small></td>
+    <td>
+      <details class="pick menu"><summary class="btn sm ghost">⋯</summary>
+        <div class="pick-menu right">
+          <a class="linkbtn" href="/projects/{{ r.id }}#cloud">☁ Link Drive / OneDrive files</a>
+          <a class="linkbtn" href="/ideas/{{ r.id }}/stores">⌖ Stores & sampling</a>
+          <a class="linkbtn" href="/projects/{{ r.id }}">Open full page</a>
+          <form method="post" action="/ideas/{{ r.id }}/stop-recurring" data-confirm="Stop tracking {{ r.title }} as recurring?"><button class="linkbtn danger">Stop tracking</button></form>
+        </div></details>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="10" class="empty">No recurring ideas for {{ period_label }}.</td></tr>{% endfor %}
+</table>
+{% endif %}
+</div>
+</div>
+<div class="hint" style="margin-top:8px">{% if tab == 'new' %}Pick a quarter or month to see the ideas open in it. Closed ones stay listed under the period they were worked in. Use ⋯ → <b>Move to recurring</b> when an idea is bought.{% else %}"Last SB update" changes by itself whenever someone adds a comment or a file to the idea.{% endif %}</div>
+
+<datalist id="sector-list">{% for s in sectors %}<option value="{{ s }}">{% endfor %}</datalist>
+
+<dialog id="add-new">
+  <form method="post" action="/ideas/add">
+    <input type="hidden" name="kind" value="new">
+    <div class="dh"><b>New idea</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <div class="field"><label>Company name(s), one per line or comma separated</label><textarea name="names" placeholder="e.g. Acme Industries" required></textarea></div>
+      <div class="form-grid">
+        <div class="field"><label>Sector</label><input type="text" name="sector" list="sector-list"></div>
+        <div class="field"><label>Opened on</label><input type="date" name="opened" value="{{ today().isoformat() }}"></div>
+      </div>
+      <div class="field"><label>Analysts</label>{% for u in team %}<label class="check"><input type="checkbox" name="analyst_ids" value="{{ u.id }}"> {{ u.full_name }}</label>{% endfor %}</div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>
+
+<dialog id="add-rec">
+  <form method="post" action="/ideas/add">
+    <input type="hidden" name="kind" value="recurring">
+    <div class="dh"><b>Add to recurring list</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <p class="hint" style="margin-top:0">Usually you'd use ⋯ → <b>Move to recurring</b> on a new idea. Use this for something you start tracking directly.</p>
+      <div class="field"><label>Company name(s)</label><textarea name="names" required></textarea></div>
+      <div class="form-grid">
+        <div class="field"><label>Owner (analyst who tracks it)</label><select name="owner_id">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == user.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Frequency</label><select name="frequency">{{ options(cfg.RECURRING_FREQUENCIES, 'Quarterly') }}</select></div>
+        <div class="field"><label>Sector</label><input type="text" name="sector" list="sector-list"></div>
+        <div class="field"><label>Tracking since</label><input type="date" name="since" value="{{ today().isoformat() }}"></div>
+      </div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>
+{% endblock %}

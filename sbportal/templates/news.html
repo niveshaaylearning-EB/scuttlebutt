@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}News{% endblock %}
+{% macro row(n, with_company=False) %}
+  <div class="news-row">
+    <div class="news-main">
+      {% if n.url %}<a href="{{ n.url }}" target="_blank" rel="noopener" class="news-title">{{ n.title }}</a>{% else %}<span class="news-title">{{ n.title }}</span>{% endif %}
+      {% if n.ai_note %}<div class="news-why">{{ n.ai_note }}</div>{% endif %}
+      <div class="hint">{{ n.source or '' }}{% if n.published_at %} · {{ n.published_at|fdate('%d %b') }}{% endif %}{% if n.kind == 'brand' %} · brand: {{ n.subject }}{% elif n.kind == 'peer' %} · about a peer: {{ n.subject }}{% endif %}{% if n.sent_at %} · sent to WhatsApp{% endif %}</div>
+    </div>
+    <div class="news-side">
+      {% if with_company and n.company %}<a class="chip" href="/coverage/{{ n.company.id }}">{{ n.company.name }}</a>{% endif %}
+      {% if n.kind == 'sector' %}<span class="tag">policy: {{ n.subject }}</span>{% endif %}
+      {% set lb = news_label(n.tags) %}{% if lb %}<span class="nlabel n-{{ lb|lower }}">{{ lb }}</span>{% endif %}
+    </div>
+  </div>
+{% endmacro %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><h1>News</h1>
+    <div class="sub">Headlines on every company we track: the ones we're working on, and the ones we worked on before. Each story's label says what it's about (results, an order, a deal, a launch, expansion...). Share-price chatter and sites that only re-word exchange filings are left out; the filings themselves are on each company's page. The best go to the WhatsApp group each morning.
+      {% if progress.last %}Last checked {{ progress.last.strftime('%d %b %H:%M') }}.{% endif %}</div></div>
+  <div class="actions">
+    <span class="seg"><a href="{{ page_args(request, view=None) }}" class="{{ 'on' if view == 'company' }}">By company</a><a href="{{ page_args(request, view='latest') }}" class="{{ 'on' if view == 'latest' }}">Latest first</a></span>
+    <form method="post" action="/news/fetch" class="inline"><button class="btn" {{ 'disabled' if progress.running }}>{{ 'Checking…' if progress.running else '↻ Check now' }}</button></form>
+    <a class="btn" href="/news/watch">How we search</a>
+  </div>
+</div>
+
+<form class="filters" method="get">
+  {% if view != 'company' %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
+  <select name="show" onchange="this.form.submit()">{% for k, l in [('all', 'All companies'), ('active', 'Working on now'), ('past', 'Worked on before')] %}<option value="{{ k }}" {{ 'selected' if show == k }}>{{ l }}</option>{% endfor %}</select>
+  <select name="company" onchange="this.form.submit()"><option value="">Any company</option>{% for w in companies %}<option value="{{ w.company_id }}" {{ 'selected' if qp.get('company') == w.company_id|string }}>{{ w.name }}</option>{% endfor %}</select>
+  <select name="label" onchange="this.form.submit()"><option value="">Any kind of story</option>{% for l in labels %}<option {{ 'selected' if qp.get('label') == l }}>{{ l }}</option>{% endfor %}</select>
+  <select name="kind" onchange="this.form.submit()"><option value="">Company, brands, peers & policy</option>{% for k, l in [('company', 'The company itself'), ('brand', 'Its brands'), ('peer', 'Its peers'), ('sector', 'Sector policy')] %}<option value="{{ k }}" {{ 'selected' if qp.get('kind') == k }}>{{ l }}</option>{% endfor %}</select>
+  <select name="days" onchange="this.form.submit()">{% for d in (7, 30, 90, 365) %}<option value="{{ d }}" {{ 'selected' if days == d }}>Last {{ d }} days</option>{% endfor %}</select>
+  <span class="hint" style="margin-left:auto">{{ n }} headlines</span>
+</form>
+
+{% if view == 'latest' %}
+  {% for day, items in groups.items() %}
+  <div class="lib-year"><h2>{{ day|fdate('%a %d %b %Y') }}</h2></div>
+  <div class="card" style="padding:4px 16px">{% for n in items %}{{ row(n, True) }}{% endfor %}</div>
+  {% else %}
+  <div class="card empty">No headlines in this period.</div>
+  {% endfor %}
+{% else %}
+  {% for cid, items in groups.items() %}{% set w = info.get(cid) %}
+  <div class="card news-co">
+    <div class="card-head">
+      {% if cid %}<h2><a href="/coverage/{{ cid }}">{{ items[0].company.name if items[0].company else w.name }}</a>
+        {% if w %}<span class="pill {{ 'green' if w.active else 'grey' }}" style="vertical-align:middle">{{ 'Working on' if w.active else 'Worked on' }}</span>{% endif %}
+        {% if w and w.ticker %}<small class="muted">{{ w.ticker }}</small>{% endif %}</h2>
+      {% else %}<h2>Sector policy</h2>{% endif %}
+      <span class="hint">{{ items|length }} headline{{ 's' if items|length != 1 }}</span>
+    </div>
+    {% for n in items[:6] %}{{ row(n) }}{% endfor %}
+    {% if items|length > 6 %}<a class="hint" href="{{ '/coverage/' ~ cid ~ '#news' if cid else page_args(request, kind='sector') }}">+ {{ items|length - 6 }} more</a>{% endif %}
+  </div>
+  {% else %}
+  <div class="card empty">No headlines in this period. Click <b>Check now</b>, or wait for the morning run.</div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

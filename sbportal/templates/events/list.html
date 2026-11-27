@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, pill, avatars %}
+{% block title %}Events & expos{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+{% set show = qp.get('show', 'upcoming') %}
+<div class="page-head">
+  <div><h1>Events & expos</h1>
+    <div class="sub">Trade fairs, conferences and broker meets in India, updated automatically. Concerts, comedy and similar events are left out.
+      {% if last_update %}Last updated {{ last_update[:16]|replace('T', ' ') }}.{% endif %}
+      {% if enriching.running %}Finding event websites: {{ enriching.done }} of {{ enriching.total }} checked.{% endif %}</div></div>
+  <div class="actions">
+    <form method="post" action="/events/fetch" class="inline"><button class="btn" {{ 'disabled' if fetching }}>{{ 'Updating…' if fetching else '↻ Update now' }}</button></form>
+    {% if outlook_on %}<form method="post" action="/events/outlook-import" class="inline"><button class="btn" title="Find expo / conference / broker-meet invites in your Outlook calendar">Import from my Outlook</button></form>{% endif %}
+    <a class="btn" href="/events/sources">Settings</a>
+    <button class="btn" data-open="imp">Import Excel</button>
+    <a class="btn" href="/events/export.xlsx{{ page_args(request) }}">Export</a>
+    <button class="btn primary" data-open="add">+ Add event</button>
+  </div>
+</div>
+{% if fetching %}<div class="flash warn" data-poll="/events/fetch-status">Updating the events list. The page refreshes when it's done.</div>{% endif %}
+
+<div class="tabs">
+  <a href="/events" class="{{ 'on' if show == 'upcoming' and not qp.get('status') and not qp.get('mine') }}">Upcoming</a>
+  <a href="/events?status=To+review" class="{{ 'on' if qp.get('status') == 'To review' }}">To review <span class="pill blue">{{ counts.get('To review', 0) }}</span></a>
+  <a href="/events?status=Shortlisted" class="{{ 'on' if qp.get('status') == 'Shortlisted' }}">Shortlisted <span class="pill amber">{{ counts.get('Shortlisted', 0) }}</span></a>
+  <a href="/events?status=Attending" class="{{ 'on' if qp.get('status') == 'Attending' }}">Team going <span class="pill green">{{ counts.get('Attending', 0) }}</span></a>
+  <a href="/events?mine=1" class="{{ 'on' if qp.get('mine') == '1' }}">My events</a>
+  <a href="/events?show=past" class="{{ 'on' if show == 'past' }}">Past</a>
+  <a href="/events?show=hidden" class="{{ 'on' if show == 'hidden' }}">Hidden</a>
+</div>
+
+<div class="sector-chips">
+  <span class="people-label">Sector</span>
+  <a class="schip {{ 'on' if not picked }}" href="{{ page_args(request, sector=None) }}">All</a>
+  {% for s in sector_labels %}<a class="schip {{ 'on' if s in picked }}" href="{{ sector_args(request, s) }}">{{ s }} <b>{{ sector_counts.get(s, 0) }}</b></a>{% endfor %}
+</div>
+
+<form class="filters" method="get">
+  {% for k in ('status', 'show', 'mine', 'sector') %}{% if qp.get(k) %}<input type="hidden" name="{{ k }}" value="{{ qp.get(k) }}">{% endif %}{% endfor %}
+  <input type="search" name="q" value="{{ qp.get('q','') }}" placeholder="Search event, sector, venue">
+  <select name="city">{{ options(cities, qp.get('city'), 'All cities') }}</select>
+  <select name="type">{{ options(cfg.EVENT_TYPES, qp.get('type'), 'All types') }}</select>
+  <input type="month" name="month" value="{{ qp.get('month','') }}" style="width:auto">
+  <input type="hidden" name="view" value="{{ view }}">
+  <button class="btn">Filter</button>
+  <span class="seg" style="margin-left:auto">
+    <a href="{{ page_args(request, view='list') }}" class="{{ 'on' if view == 'list' }}">List</a>
+    <a href="{{ page_args(request, view='calendar') }}" class="{{ 'on' if view == 'calendar' }}">Calendar</a>
+  </span>
+</form>
+
+{% if view == 'calendar' %}
+<div class="card">
+  <div class="card-head"><a class="btn sm" href="{{ page_args(request, month=cal.prev) }}">←</a><h2>{{ cal.title }}</h2><a class="btn sm" href="{{ page_args(request, month=cal.next) }}">→</a></div>
+  <div class="table-wrap"><table class="cal">
+    <tr>{% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<th>{{ d }}</th>{% endfor %}</tr>
+    {% for week in cal.weeks %}<tr>
+      {% for day, evs in week %}<td class="{{ 'other' if day.month != cal.month }} {{ 'today' if day == today() }}">
+        <div class="d">{{ day.day }}</div>
+        {% for e in evs[:4] %}<a class="e {{ e.status }}" href="/events/{{ e.id }}" title="{{ e.name }} · {{ e.city or '' }}">{{ e.name }}</a>{% endfor %}
+        {% if evs|length > 4 %}<small class="muted">+{{ evs|length - 4 }} more</small>{% endif %}
+      </td>{% endfor %}
+    </tr>{% endfor %}
+  </table></div>
+  <div class="hint">Green = team going · Amber = shortlisted · Blue = to review</div>
+</div>
+{% else %}
+{% if groups %}
+<div class="month-nav">
+  {% for month, evs in groups.items() %}
+    {% set sl = evs|selectattr('status', 'equalto', 'Shortlisted')|list|length %}{% set go = evs|selectattr('status', 'equalto', 'Attending')|list|length %}
+    <a href="#m{{ loop.index }}" class="month-chip"><b>{{ month }}</b><span>{{ evs|length }} events{% if sl %} · {{ sl }} shortlisted{% endif %}{% if go %} · {{ go }} going{% endif %}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+{% for month, evs in groups.items() %}
+  {% set sl = evs|selectattr('status', 'equalto', 'Shortlisted')|list|length %}{% set go = evs|selectattr('status', 'equalto', 'Attending')|list|length %}
+  <div class="card month-card" id="m{{ loop.index }}">
+    <div class="month-head"><h2>{{ month }}</h2>
+      <span>{{ evs|length }} events · <span class="pill amber">{{ sl }} shortlisted</span> <span class="pill green">{{ go }} team going</span></span></div>
+    <div class="table-wrap"><table class="ev-table">
+      <tr><th>Dates</th><th style="min-width:230px">Event</th><th style="min-width:150px">Sectors</th><th>City</th><th style="min-width:150px">Venue</th><th>Website</th><th></th></tr>
+      {% for e in evs %}
+      <tr id="ev{{ e.id }}" class="st-{{ e.status|lower|replace(' ', '-') }}">
+        <td class="nowrap ev-dt">{% if e.start_date %}<b>{{ e.start_date.day }}{% if e.end_date and e.end_date != e.start_date %}–{{ e.end_date.day if e.end_date.month == e.start_date.month else e.end_date|fdate('%d %b') }}{% endif %}</b> <small>{{ e.start_date|fdate('%b') }}</small>{% else %}<span class="muted">TBC</span>{% endif %}</td>
+        <td><a class="ev-title" href="/events/{{ e.id }}" {% if e.description %}title="{{ e.description[:400] }}"{% endif %}>{{ e.name }}</a>
+          {% if e.event_type and e.event_type != 'Other' %}<div class="hint">{{ e.event_type }}</div>{% endif %}
+          {% if e.hidden_reason %}<div class="hint">Hidden by {{ e.hidden_reason }}</div>{% endif %}</td>
+        <td>{% for s in e.sector_list %}<a class="schip sm {{ 'on' if s in picked }}" href="{{ sector_args(request, s) }}">{{ s }}</a>{% else %}<span class="muted small">{{ e.industry or '—' }}</span>{% endfor %}</td>
+        <td class="nowrap">{{ e.city or '—' }}</td>
+        <td class="clip"><small>{{ e.venue or '' }}</small></td>
+        <td class="nowrap">{% if e.url %}<a href="{{ e.url }}" target="_blank" rel="noopener" title="{{ e.url }}">↗ {{ e.url|domain|truncate(30, True, '…') }}</a>
+          {% elif e.source_url %}<a class="muted" href="{{ e.source_url }}" target="_blank" rel="noopener" title="The event's own website wasn't found, so this opens the listing page with its details">↗ Event page</a>
+          {% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="ev-actions" data-actions>{% include "events/_actions.html" %}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+  </div>
+{% else %}
+  <div class="card empty">No events here. {% if show == 'upcoming' %}Click <b>Fetch now</b> to pull the latest listings.{% endif %}</div>
+{% endfor %}
+{% endif %}
+
+<dialog id="add">
+  <form method="post" action="/events/new">
+    <div class="dh"><b>Add an event</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db"><div class="form-grid">
+      <div class="field full"><label>Name *</label><input type="text" name="name" required></div>
+      <div class="field"><label>Industry</label><input type="text" name="industry"></div>
+      <div class="field"><label>Type</label><select name="event_type">{{ options(cfg.EVENT_TYPES, None, '—') }}</select></div>
+      <div class="field"><label>Start</label><input type="date" name="start_date"></div>
+      <div class="field"><label>End</label><input type="date" name="end_date"></div>
+      <div class="field"><label>Venue</label><input type="text" name="venue"></div>
+      <div class="field"><label>City</label><input type="text" name="city"></div>
+      <div class="field"><label>Website</label><input type="text" name="url"></div>
+      <div class="field"><label>Exhibitor list link</label><input type="text" name="exhibitor_url"></div>
+      <div class="field"><label>Organiser</label><input type="text" name="organiser"></div>
+      <div class="field"><label>Status</label><select name="status">{{ options(['To review', 'Shortlisted'], 'To review') }}</select></div>
+      <div class="field full"><label>Notes</label><textarea name="notes"></textarea></div>
+    </div></div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div>
+  </form>
+</dialog>
+
+<dialog id="imp">
+  <form method="post" action="/events/import" enctype="multipart/form-data">
+    <div class="dh"><b>Import events from Excel</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <p>Use the same layout as your monthly sheet: Event Name, Industry, Dates (e.g. “Nov 14 - 17, 2026”), Address / Venue, City, Link. Events already in the list are skipped.</p>
+      <input type="file" name="file" accept=".xlsx,.xlsm" required>
+      <div class="field" style="margin-top:10px"><label>Mark imported events as</label><select name="status">{{ options(['To review', 'Shortlisted'], 'To review') }}</select></div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Import</button></div>
+  </form>
+</dialog>
+{% endblock %}

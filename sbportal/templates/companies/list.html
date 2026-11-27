@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Sampling{% endblock %}
+{% block head %}
+{% if view == 'map' %}
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<link rel="stylesheet" href="/static/vendor/MarkerCluster.css">
+<link rel="stylesheet" href="/static/vendor/MarkerCluster.Default.css">
+{% endif %}
+{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><h1>Sampling: companies, stores & map</h1><div class="sub">Type a company to pull up its stores, dealers and offices by city and state, see them on the map, and pick your sample.</div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <form method="post" action="/companies/new" class="filters" style="margin:0">
+    <input type="text" name="name" placeholder="Company to research, e.g. Acme Retail" required style="min-width:280px;flex:1">
+    <select name="kind"><option>Company</option><option>Industry group</option></select>
+    <input type="text" name="industry" placeholder="Industry (optional)">
+    <button class="btn primary">Add & find stores</button>
+  </form>
+  <div class="hint">{% if cfg.GOOGLE_MAPS_API_KEY %}Store search uses Google Places.{% else %}Store search currently uses free OpenStreetMap data, which misses many Indian stores. Add a Google Maps key in <code>.env</code> for full coverage. You can always import an Excel list or add stores by hand.{% endif %}</div>
+</div>
+
+<div class="tabs">
+  <a href="/companies" class="{{ 'on' if view == 'list' }}">Companies{% if view == 'list' %} ({{ rows|length }}){% endif %}</a>
+  <a href="/groups" class="{{ 'on' if view == 'groups' }}">Groups & store changes</a>
+  <a href="/companies?view=map" class="{{ 'on' if view == 'map' }}">Map of all stores</a>
+  <a href="/companies?view=sectors" class="{{ 'on' if view == 'sectors' }}">Sector lists ({{ n_sectors }})</a>
+</div>
+{% if view == 'sectors' %}<p class="hint" style="margin-top:-6px">Industry-wide dealer, distributor and retailer lists from the old sheets, such as cranes, paper or liquor retail. They aren't tied to one company.</p>{% endif %}
+
+{% if view == 'map' %}
+<div class="split-r" style="grid-template-columns:300px 1fr">
+  <div class="card">
+    <form id="mf">
+      {% if groups %}<div class="field"><label>Group</label><select name="group"><option value="">—</option>{% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if qp.get('group') == g.id|string }}>{{ g.name }} ({{ g.companies|length }})</option>{% endfor %}</select></div>{% endif %}
+      <div class="field"><label>Companies</label>
+        <input type="text" placeholder="Filter list…" data-filter-list="clist" style="margin-bottom:6px">
+        <div id="clist" class="scroll" style="max-height:340px">
+          {% for id, name, n in map_companies %}<label class="check" style="display:flex"><input type="checkbox" name="company" value="{{ id }}" {{ 'checked' if qp.get('company') == id|string }}> {{ name }} <small class="muted">({{ n }})</small></label>{% endfor %}
+        </div>
+        <div class="hint">Nothing ticked means every company is shown.</div>
+      </div>
+      <div class="field"><label>State</label><select name="state"><option value="">All</option>{% for s in states %}<option>{{ s }}</option>{% endfor %}</select></div>
+      <div class="field"><label>City contains</label><input type="text" name="city"></div>
+      <label class="check"><input type="checkbox" name="sample" value="1"> Only locations in a sample</label>
+      <div style="margin-top:10px"><button class="btn primary" type="submit">Show</button></div>
+      <div class="hint" id="mcount"></div>
+      <div id="legend" style="margin-top:10px"></div>
+    </form>
+  </div>
+  <div class="card" style="padding:10px"><div id="map" class="map tall"></div></div>
+</div>
+{% else %}
+<form class="filters" method="get">
+  <input type="hidden" name="view" value="{{ view }}">
+  <input type="search" name="q" value="{{ qp.get('q','') }}" placeholder="Search {{ 'sector lists' if view == 'sectors' else 'companies' }}">
+  <button class="btn">Search</button>
+</form>
+
+<div class="card" style="padding:0"><div class="table-wrap"><table>
+  <tr><th>{{ 'Sector list' if view == 'sectors' else 'Company' }}</th><th>{{ '' if view == 'sectors' else 'Sector' }}</th><th class="num">Locations</th><th class="num">States</th><th class="num">In sample</th><th>Last store search</th><th></th></tr>
+  {% for c, n, s, states_n in rows %}
+  <tr>
+    <td><a class="co" href="/companies/{{ c.id }}">{{ c.name }}</a>{% if c.id in idea_ids %} <span class="pill teal">idea</span>{% endif %}</td>
+    <td>{{ '' if view == 'sectors' else (c.industry or '') }}</td>
+    <td class="num">{% if n %}{{ n }}{% else %}<a class="btn sm" href="/companies/{{ c.id }}">Find stores</a>{% endif %}</td>
+    <td class="num">{{ states_n or 0 }}</td>
+    <td class="num">{{ s or 0 }}</td>
+    <td><small class="muted">{{ c.last_store_search_note or '' }}</small></td>
+    <td>{% if n %}<a class="btn sm ghost" href="/companies?view=map&company={{ c.id }}" title="Show on map">⌖ Map</a>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="empty">No companies yet. Add one above.</td></tr>{% endfor %}
+</table></div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if view == 'map' %}
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/vendor/leaflet.markercluster.js"></script>
+<script>
+  const map = SBMap.create('map');
+  let layer = null;
+  async function load() {
+    const qs = new URLSearchParams(new FormData(document.getElementById('mf'))).toString();
+    const pts = await (await fetch('/map/data?' + qs)).json();
+    if (layer) map.removeLayer(layer);
+    layer = L.markerClusterGroup({ maxClusterRadius: 45, showCoverageOnHover: false });
+    const colorOf = {}; let i = 0;
+    pts.forEach(p => {
+      if (!(p.company in colorOf)) colorOf[p.company] = SBMap.colors[i++ % SBMap.colors.length];
+      layer.addLayer(SBMap.marker(p, colorOf[p.company]).bindPopup(SBMap.popup(p)));
+    });
+    map.addLayer(layer);
+    if (pts.length) map.fitBounds(layer.getBounds(), { padding: [30, 30], maxZoom: 12 });
+    document.getElementById('mcount').textContent = pts.length + ' locations on the map';
+    const names = Object.keys(colorOf);
+    document.getElementById('legend').innerHTML = names.length <= 12 ? names.map(n =>
+      `<div style="display:flex;gap:6px;align-items:center;font-size:12px"><span style="width:10px;height:10px;border-radius:50%;background:${colorOf[n]}"></span>${escapeHtml(n)}</div>`).join('') : '';
+  }
+  document.getElementById('mf').addEventListener('submit', e => { e.preventDefault(); load(); });
+  load();
+</script>
+{% endif %}
+{% endblock %}

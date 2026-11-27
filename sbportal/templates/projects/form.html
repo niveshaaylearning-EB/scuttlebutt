@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "macros.html" import options %}
+{% block title %}{{ 'Edit ' ~ p.title if p else 'Add to library' }}{% endblock %}
+{% block content %}
+{% set is_idea = p and p.section == 'ideas' %}
+{% set pre_company = (p.company_id if p else (request.query_params.get('company_id')|int if request.query_params.get('company_id') else None)) %}
+{% set chosen = (p.analysts|map(attribute='id')|list) if p else [user.id] %}
+{% set approaches = (p.approach or '').split(', ') if p else [] %}
+<div class="page-head"><h1>{{ 'Edit: ' ~ p.title if p else 'Add to research library' }}</h1>
+  {% if p %}<a class="btn" href="/projects/{{ p.id }}">Cancel</a>{% endif %}</div>
+<form method="post" action="{{ '/projects/%d/edit' % p.id if p else '/projects/new' }}">
+<div class="split">
+  <div class="card">
+    <div class="form-grid">
+      <div class="field full"><label>{{ 'Company name' if is_idea else 'Title' }} *</label><input type="text" name="title" value="{{ p.title if p else '' }}" required autofocus></div>
+      <div class="field"><label>Linked company in Sampling</label><select name="company_id"><option value="">— none —</option>{% for c in companies %}{% if c.kind == 'Company' %}<option value="{{ c.id }}" {{ 'selected' if c.id == pre_company }}>{{ c.name }}</option>{% endif %}{% endfor %}</select></div>
+      <div class="field"><label>Sector</label><input type="text" name="industry" value="{{ p.industry or '' if p else '' }}"></div>
+      <div class="field full"><label>What they do (one line)</label><input type="text" name="about" value="{{ p.about or '' if p else '' }}"></div>
+      {% if is_idea %}
+        <div class="field"><label>Stage (new idea)</label><select name="status">{{ options(cfg.IDEA_STAGES, p.status) }}</select></div>
+        <div class="field"><label>Opened</label><input type="date" name="start_date" value="{{ p.start_date.isoformat() if p.start_date else '' }}"></div>
+        <div class="field"><label>Closed</label><input type="date" name="end_date" value="{{ p.end_date.isoformat() if p.end_date else '' }}"></div>
+        <div class="field"><label>Recurring since (blank = not recurring)</label><input type="date" name="recurring_since" value="{{ p.recurring_since.isoformat() if p.recurring_since else '' }}"></div>
+        <div class="field"><label>Recurring owner</label><select name="owner_id"><option value="">—</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if p.owner_id == u.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Frequency</label><select name="frequency">{{ options(cfg.RECURRING_FREQUENCIES, p.frequency or 'Quarterly') }}</select></div>
+      {% else %}
+        <div class="field"><label>Status</label><select name="status">{{ options(cfg.PROJECT_STATUSES, p.status if p else 'Concluded') }}</select></div>
+        <div class="field"><label>Started</label><input type="date" name="start_date" value="{{ p.start_date.isoformat() if p and p.start_date else '' }}"></div>
+        <div class="field"><label>Concluded</label><input type="date" name="end_date" value="{{ p.end_date.isoformat() if p and p.end_date else '' }}"></div>
+      {% endif %}
+      <div class="field"><label>Target date</label><input type="date" name="target_date" value="{{ p.target_date.isoformat() if p and p.target_date else '' }}"></div>
+      <div class="field full"><label>Who we talk to</label>
+        {% for a in cfg.SB_APPROACHES %}<label class="check"><input type="checkbox" name="approach" value="{{ a }}" {{ 'checked' if a in approaches }}> {{ a }}</label>{% endfor %}</div>
+      <div class="field"><label>Sample size</label><input type="number" name="sample_size" min="0" value="{{ p.sample_size or '' if p else '' }}"></div>
+      <div class="field"><label>Budget</label><input type="text" name="budget" value="{{ p.budget or '' if p else '' }}" placeholder="e.g. ₹25,000 travel"></div>
+      <div class="field full"><label>Thesis / notes</label><textarea name="objective">{{ p.objective or '' if p else '' }}</textarea></div>
+      <div class="field full"><label>Key questions</label><textarea name="key_questions" placeholder="One per line">{{ p.key_questions or '' if p else '' }}</textarea></div>
+      <div class="field full"><label>Conclusion</label><textarea name="conclusion">{{ p.conclusion or '' if p else '' }}</textarea></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Analysts</h2>
+    {% for u in all_analysts %}{% if u.can_login or u.id in chosen %}
+      <label class="check" style="display:flex"><input type="checkbox" name="analyst_ids" value="{{ u.id }}" {{ 'checked' if u.id in chosen }}> {{ u.full_name }}{{ '' if u.can_login else ' (past)' }}</label>
+    {% endif %}{% endfor %}
+    {% if p and p.legacy_assigned %}<div class="hint">Original sheet said: “{{ p.legacy_assigned }}”</div>{% endif %}
+    <hr>
+    <button class="btn primary" style="width:100%;justify-content:center">Save</button>
+  </div>
+</div>
+</form>
+{% endblock %}

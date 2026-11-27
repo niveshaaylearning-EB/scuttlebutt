@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} · Companies we track{% endblock %}
+{% macro chg(v, digits=1) -%}
+  {%- if v is none %}<span class="muted">–</span>{% else %}<span class="{{ 'up' if v >= 0 else 'down' }}">{{ '+' if v >= 0 }}{{ ('%.' ~ digits ~ 'f')|format(v) }}%</span>{% endif -%}
+{%- endmacro %}
+{% macro cr(v) -%}{% if v is none %}–{% else %}{{ '{:,.0f}'.format(v) }}{% endif %}{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><a class="hint" href="/coverage">← Companies we track</a>
+    <h1>{{ c.name }} <span class="pill {{ colour }}" style="vertical-align:middle">{{ state }}</span></h1>
+    <div class="sub">
+      {% if c.is_listed %}{{ c.listed_name or c.name }} · {{ c.exchange or 'NSE' }}: <b>{{ c.ticker }}</b>{% else %}Private company{% endif %}
+      {% if c.industry %} · {{ c.industry }}{% endif %}
+      {% if c.screener_url %} · <a href="{{ c.screener_url }}" target="_blank" rel="noopener">Screener</a>{% endif %}
+      {% if c.is_listed and (c.exchange or 'NSE') == 'NSE' %} · <a href="https://www.nseindia.com/get-quotes/equity?symbol={{ c.ticker|urlencode }}" target="_blank" rel="noopener">NSE</a>{% endif %}
+      {% if c.website %} · <a href="{{ c.website }}" target="_blank" rel="noopener">Website</a>{% endif %}
+      · <a href="/companies/{{ c.id }}">Stores & map</a>
+    </div></div>
+  <div class="actions">
+    {% if c.is_listed %}<form method="post" action="/coverage/{{ c.id }}/refresh" class="inline"><button class="btn" {{ 'disabled' if status.running }}>↻ Read now</button></form>{% endif %}
+    <details class="pick"><summary class="btn">Listing</summary>
+      <div class="pick-menu right" style="width:320px">
+        <form method="post" action="/coverage/{{ c.id }}/listing" class="stack">
+          <select name="listed"><option value="Listed" {{ 'selected' if c.listed == 'Listed' }}>Listed</option><option value="Private" {{ 'selected' if c.listed != 'Listed' }}>Private</option></select>
+          <input type="text" name="ticker" value="{{ c.ticker or '' }}" placeholder="NSE symbol, or BSE code if only on BSE">
+          <input type="text" name="listed_name" value="{{ c.listed_name or '' }}" placeholder="Listed name, e.g. Parag Milk Foods Ltd">
+          <input type="text" name="screener_url" value="{{ c.screener_url or '' }}" placeholder="Screener page (optional)">
+          <button class="btn primary sm">Save</button>
+          {% if c.market_note %}<div class="hint">Last read: {{ c.market_note }}{% if c.market_checked_at %}, {{ c.market_checked_at|fdate('%d %b %H:%M') }}{% endif %}</div>{% endif %}
+        </form>
+        {% if not in_idea and c.tracked %}<form method="post" action="/coverage/{{ c.id }}/untrack" style="margin-top:10px"><button class="linkbtn danger">Stop tracking {{ c.name }}</button></form>{% endif %}
+      </div></details>
+  </div>
+</div>
+
+{% if c.is_listed %}
+  {% if s %}
+  <div class="lib-stats price-stats">
+    <div class="lib-stat plain"><span>Price ₹{% if s.day < today() %} · {{ s.day|fdate('%d %b') }}{% endif %}</span><b>{{ '{:,.2f}'.format(s.close) }}</b><em>{{ chg(s.d1, 2) }} today</em></div>
+    <div class="lib-stat plain"><span>Week</span><b>{{ chg(s.w1) }}</b></div>
+    <div class="lib-stat plain"><span>Month</span><b>{{ chg(s.m1) }}</b></div>
+    <div class="lib-stat plain"><span>3 months</span><b>{{ chg(s.m3) }}</b></div>
+    <div class="lib-stat plain"><span>Year</span><b>{{ chg(s.y1, 0) }}</b></div>
+    <div class="lib-stat plain"><span>52-week range</span><b style="font-size:16px">{{ '{:,.0f}'.format(s.low52) }} – {{ '{:,.0f}'.format(s.high52) }}</b>
+      <em class="muted">{{ '%.0f'|format((s.close / s.high52 - 1) * 100) }}% from the high</em></div>
+    <div class="lib-stat plain"><span>Volume vs 20-day avg</span><b>{{ ('%.1f'|format(s.vol_x) ~ '×') if s.vol_x else '–' }}</b>
+      <em class="muted">{{ SBfmt(s.volume) if s.volume else '' }} shares{% if s.sigma %} · usual day ±{{ '%.1f'|format(s.sigma) }}%{% endif %}</em></div>
+  </div>
+  {% endif %}
+  <div class="card">
+    <div class="card-head"><h2>Share price</h2>
+      <div class="actions">
+        <span class="seg" id="ranges">{% for r in ['1M', '3M', '6M', '1Y', '3Y', '5Y'] %}<a href="#" data-r="{{ r }}" class="{{ 'on' if r == '1Y' }}">{{ r }}</a>{% endfor %}</span>
+      </div></div>
+    {% if chart %}
+    <div class="px-legend" id="px-legend"></div>
+    <div id="px-chart" class="px-chart"></div>
+    <div class="hint">{{ 'Daily candles from NSE (via Yahoo Finance)' if chart[-1].o is not none else 'Daily closing price from BSE (via Screener)' }}, with volume below. Flags mark alerts. Chart by TradingView Lightweight Charts.</div>
+    {% else %}<p class="muted">No prices yet: they're read in the background (a minute after the company is added). {% if c.market_note %}{{ c.market_note }}{% endif %}</p>{% endif %}
+  </div>
+{% endif %}
+
+<div class="grid g2" style="margin-top:16px">
+  {% if c.is_listed %}
+  <div class="card">
+    <div class="card-head"><h2>Quarterly results</h2><span class="hint">₹ crore{% if results %} · {{ results[0].r.basis }}{% endif %}{% if next_results %} · <span class="pill amber">Next results {{ next_results|fdate('%d %b') }}</span>{% endif %}</span></div>
+    {% if results %}
+    <div class="table-wrap"><table class="mini">
+      <tr><th>Quarter</th><th class="num">Sales</th><th class="num">YoY</th><th class="num">Op. profit</th><th class="num">OPM</th><th class="num">Net profit</th><th class="num">YoY</th><th class="num">EPS ₹</th><th></th></tr>
+      {% for x in results %}{% set r = x.r %}
+      <tr><td><b>{{ x.label }}</b></td><td class="num">{{ cr(r.sales) }}</td><td class="num">{{ chg(x.sales_yoy, 0) }}</td>
+        <td class="num">{{ cr(r.op_profit) }}</td><td class="num">{{ ('%.0f%%'|format(r.opm)) if r.opm is not none else '–' }}</td>
+        <td class="num">{{ cr(r.net_profit) }}</td><td class="num">{{ chg(x.profit_yoy, 0) }}</td><td class="num">{{ r.eps if r.eps is not none else '–' }}</td>
+        <td>{% if r.pdf_url %}<a href="{{ r.pdf_url }}" target="_blank" rel="noopener" title="Results filing">PDF</a>{% endif %}</td></tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<p class="muted">Not read yet.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Earnings calls</h2>
+    {% for f in calls[:8] %}
+    <div class="chg"><b>{{ f.day|fdate('%b %Y') }}</b>
+      {% if f.url %} · <a href="{{ f.url }}" target="_blank" rel="noopener">Transcript</a>{% endif %}
+      {% if f.ppt_url %} · <a href="{{ f.ppt_url }}" target="_blank" rel="noopener">Presentation</a>{% endif %}
+      {% if f.rec_url %} · <a href="{{ f.rec_url }}" target="_blank" rel="noopener">Recording</a>{% endif %}</div>
+    {% else %}<p class="muted">No earnings calls listed.</p>{% endfor %}
+    <h2 style="margin-top:16px">Exchange filings</h2>
+    <div class="scroll" style="max-height:340px">
+    {% for f in anns %}
+    <div class="chg"><small class="muted">{{ f.day|fdate('%d %b %Y') }}</small> <a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.title }}</a>
+      {% if f.summary %}<div class="hint">{{ f.summary }}</div>{% endif %}</div>
+    {% else %}<p class="muted">None read yet.</p>{% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card">
+    <h2>Reported financials</h2>
+    {% for n in fin[:8] %}
+    <div class="chg"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.title }}</a><div class="hint">{{ n.source or '' }}{% if n.published_at %} · {{ n.published_at|fdate('%d %b %Y') }}{% endif %}</div></div>
+    {% else %}<p class="muted">No revenue or profit stories found yet. Private companies' yearly numbers usually reach the news (Entrackr, Inc42, ET) a few months after the year ends; searched once a month.</p>{% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Our work</h2>
+    {% for p in research %}
+    <div class="chg"><a href="/projects/{{ p.id }}">{{ p.title }}</a>
+      <small class="muted"> · {{ 'Idea' if p.section == 'ideas' else 'Research library' }}{% if p.quarter %} · {{ p.quarter }}{% endif %}{% set d = p.end_date or p.last_round_on or p.start_date or p.recurring_since %}{% if d %} · {{ d|fdate('%b %Y') }}{% endif %}</small></div>
+    {% else %}<p class="muted">No ideas or notes linked.</p>{% endfor %}
+    {% if contacts %}<h2 style="margin-top:14px">People we know there</h2>
+      <div class="chips">{% for p in contacts %}<a class="chip" href="/contacts/{{ p.id }}">{{ p.name }}</a> {% endfor %}</div>{% endif %}
+  </div>
+
+  {% if alerts %}
+  <div class="card">
+    <h2>Alerts, last 12 months</h2>
+    <div class="scroll" style="max-height:300px">
+    {% for a in alerts %}
+    <div class="alert-row"><span class="alert-kind k-{{ a.kind }}">{{ {'move': 'Big move', 'unusual': 'Unusual move', 'week': 'Week', 'volume': 'Volume', 'high52': '52-wk high', 'low52': '52-wk low', 'results': 'Results'}[a.kind] }}</span> {{ a.text }} <small class="muted">{{ a.day|fdate('%d %b %Y') }}</small></div>
+    {% endfor %}</div>
+  </div>
+  {% endif %}
+</div>
+
+{% if vs or vahan_suggest or c.vahan_makers %}
+<div class="card" id="vahan" style="margin-top:16px">
+  <div class="card-head"><h2>Vehicle registrations (Vahan)</h2><a class="hint" href="/vahan">all makers →</a></div>
+  {% if vs %}
+  <div class="lib-stats">
+    <div class="lib-stat plain"><span>{{ vs.cur.strftime('%b') }} so far</span><b>{{ vs.mtd|count }}</b></div>
+    <div class="lib-stat plain"><span>{{ vs.last.strftime('%B %Y') }}</span><b>{{ vs.last_n|count }}</b><em>{{ chg(vs.yoy) }} on a year ago · {{ chg(vs.mom) }} on the month before</em></div>
+    {% if vs.ev_last %}<div class="lib-stat plain"><span>Electric, {{ vs.last.strftime('%b') }}</span><b>{{ vs.ev_last|count }}</b><em>{{ '%.0f'|format(vs.ev_last / vs.last_n * 100) if vs.last_n else 0 }}% of its registrations</em></div>{% endif %}
+    {% for sg in vs.segments if vs.segments|length > 1 %}<div class="lib-stat plain"><span>{{ sg.label }}, {{ vs.last.strftime('%b') }}</span><b>{{ sg.last|count }}</b>{% if sg.ev %}<em>{{ sg.ev|count }} electric</em>{% endif %}</div>{% endfor %}
+  </div>
+  <div class="chart-box"><canvas id="ch-vahan" aria-label="Registrations by month, this year and last year"></canvas></div>
+  {% elif c.vahan_makers %}<p class="muted">Nothing on Vahan for these makers yet.</p>
+  {% endif %}
+  <details class="edit" style="margin-top:12px" {{ 'open' if not c.vahan_makers and vahan_suggest }}><summary>{{ 'Which Vahan makers are ' ~ c.name if c.vahan_makers else 'Link ' ~ c.name ~ ' to Vahan' }}</summary>
+    <form method="post" action="/vahan/company/{{ c.id }}" style="margin-top:10px">
+      <textarea name="makers" rows="4" style="width:100%" placeholder="One Vahan maker name per line, e.g. ATHER ENERGY LTD">{{ c.vahan_makers if c.vahan_makers is not none else vahan_suggest|join('\n') }}</textarea>
+      <div class="hint">As written on Vahan (see <a href="/vahan">Vehicle registrations</a>); several lines are added up, e.g. Mahindra's car, tractor and last-mile companies.{% if vahan_suggest and c.vahan_makers is none %} Suggested from its name: check and save.{% endif %}</div>
+      <button class="btn sm primary" style="margin-top:6px">Save</button>
+    </form>
+  </details>
+</div>
+{% endif %}
+
+<div class="card" id="news" style="margin-top:16px">
+  <div class="card-head"><h2>News</h2><a class="hint" href="/news?company={{ c.id }}">all news →</a></div>
+  {% for n in items %}
+  <div class="news-row">
+    <div class="news-main"><a href="{{ n.url }}" target="_blank" rel="noopener" class="news-title">{{ n.title }}</a>
+      {% if n.ai_note %}<div class="news-why">{{ n.ai_note }}</div>{% endif %}
+      <div class="hint">{{ n.source or '' }}{% if n.published_at %} · {{ n.published_at|fdate('%d %b %Y') }}{% endif %}{% if n.kind == 'brand' %} · brand: {{ n.subject }}{% endif %}</div></div>
+    <div class="news-side">{% set lb = news_label(n.tags) %}{% if lb %}<span class="nlabel n-{{ lb|lower }}">{{ lb }}</span>{% endif %}</div>
+  </div>
+  {% else %}<p class="muted">No headlines yet.</p>{% endfor %}
+  {% if c.id %}
+  <details class="edit" style="margin-top:12px"><summary>How it's searched in the news</summary>
+    <form method="post" action="/news/watch/{{ c.id }}" class="form-grid" style="margin-top:10px">
+      <div class="field full"><label>Search the news as</label><input type="text" name="search_as" value="{{ c.news_names or '' }}" placeholder="{{ c.name }}">
+        <div class="hint">Names it goes by, comma-separated. An everyday word takes the words it must appear with in brackets: <i>Captain (transmission, towers, order)</i>.{% if w and not c.news_names %} Now searched as: {% for n, ws in w.terms %}<b>{{ n }}</b>{% if ws %} (with {{ ws[:6]|join(', ') }}{{ '…' if ws|length > 6 }}){% endif %}{{ '; ' if not loop.last }}{% else %}<b>not searched</b> (add a sector or names){% endfor %}.{% endif %}</div></div>
+      <div class="field full"><label>Brands / products to watch</label><input type="text" name="brands" value="{{ c.news_keywords or '' }}" placeholder="brand, product, …"></div>
+      <div><button class="btn sm primary">Save</button></div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+{% if chart %}
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="/static/prices.js?v=2"></script>
+<script>SBPrice(document.getElementById('px-chart'), {{ chart|tojson }}, {{ marks|tojson }}, document.getElementById('px-legend'), document.getElementById('ranges'));</script>
+{% endif %}
+{% if vs %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/charts.js?v=4"></script>
+<script>SBChart.line('ch-vahan', {{ vs.chart|tojson }}, { order: {{ vs.chart.series|map(attribute='name')|list|tojson }} });</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "macros.html" import pill %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Search results for “{{ q }}”</h1></div>
+{% if q|length < 2 %}<div class="card empty">Type at least 2 characters.</div>{% else %}
+<div class="grid g2">
+  <div class="card"><h2>Contacts ({{ res.contacts|length }})</h2>
+    <ul class="list-compact">{% for c in res.contacts %}<li><a href="/contacts/{{ c.id }}"><b>{{ c.name }}</b></a><small class="muted">{{ c.organisation or '' }} {{ c.phone or '' }}</small></li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+  <div class="card"><h2>Scuttlebutt work ({{ res.projects|length }})</h2>
+    <ul class="list-compact">{% for p in res.projects %}<li><a href="/projects/{{ p.id }}"><b>{{ p.title }}</b></a>{{ pill(p.status) }}</li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+  <div class="card"><h2>Companies ({{ res.companies|length }})</h2>
+    <ul class="list-compact">{% for c in res.companies %}<li><a href="/companies/{{ c.id }}"><b>{{ c.name }}</b></a><small class="muted">{{ c.industry or c.kind }}</small></li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+  <div class="card"><h2>Events ({{ res.events|length }})</h2>
+    <ul class="list-compact">{% for e in res.events %}<li><a href="/events/{{ e.id }}"><b>{{ e.name }}</b></a><small class="muted">{{ e|daterange }} {{ e.city or '' }}</small></li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+  <div class="card" style="grid-column:1/-1"><h2>Stores, dealers and offices ({{ res.locations|length }})</h2>
+    <ul class="list-compact">{% for l in res.locations %}<li><span><b>{{ l.name }}</b> · <a href="/companies/{{ l.company.id }}">{{ l.company.name }}</a><br><small class="muted">{{ l.address or '' }}</small></span><small>{{ l.city or '' }} {{ l.phone or '' }}</small></li>{% else %}<li class="muted">None</li>{% endfor %}</ul></div>
+</div>
+{% endif %}
+{% endblock %}

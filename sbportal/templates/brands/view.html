@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} · Brand tracker{% endblock %}
+{% block content %}
+{% set s = summary %}
+<div class="page-head">
+  <div><a class="hint" href="/brands">← Brand tracker</a><h1>{{ c.name }}</h1>
+    <div class="sub">Compared with {% for p in peers %}<a href="/brands/{{ p.id }}">{{ p.name }}</a>{{ ', ' if not loop.last }}{% else %}no peers yet. Add competitors on its <a href="/companies/{{ c.id }}">Sampling page</a>{% endfor %}.</div></div>
+  <div class="actions">
+    <a class="btn" href="/companies/{{ c.id }}">⌖ Stores</a>
+    <span class="seg"><a href="?metric=units" class="{{ 'on' if metric == 'units' }}">Units</a><a href="?metric=revenue" class="{{ 'on' if metric == 'revenue' }}">Sales ₹</a></span>
+  </div>
+</div>
+
+<div class="lib-stats">
+  <div class="lib-stat plain"><span>Amazon{% if s.amazon %}, {{ s.amazon.month|fdate('%b %Y') }}{% endif %}</span>
+    <b>{% if s.amazon %}{{ SBfmt(s.amazon.revenue, 'inr') if metric == 'revenue' and s.amazon.revenue else SBfmt(s.amazon.units) }}{% else %}–{% endif %}</b>
+    {% if s.amazon and s.amazon.mom is not none %}<em class="{{ 'up' if s.amazon.mom >= 0 else 'down' }}">{{ '▲' if s.amazon.mom >= 0 else '▼' }} {{ '%.0f'|format(s.amazon.mom|abs) }}% vs previous month</em>{% endif %}</div>
+  <div class="lib-stat plain"><span>Google search interest</span>
+    <b>{% if s.trend and s.trend.momentum is not none %}<span class="{{ 'up' if s.trend.momentum >= 0 else 'down' }}">{{ '▲' if s.trend.momentum >= 0 else '▼' }} {{ '%.0f'|format(s.trend.momentum|abs) }}%</span>{% else %}–{% endif %}</b>
+    <em class="muted">last 3 months vs the 3 before</em></div>
+  <div class="lib-stat plain"><span>Google reviews</span><b>{{ SBfmt(s.reviews.total) if s.reviews else '–' }}</b>
+    {% if s.reviews and s.reviews.rating %}<em class="muted">★ {{ '%.2f'|format(s.reviews.rating) }}{% if s.reviews.added %} · +{{ SBfmt(s.reviews.added) }} this month{% endif %}</em>{% endif %}</div>
+  <div class="lib-stat plain"><span>Stores open</span><b>{{ s.stores or '–' }}</b></div>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Amazon {{ 'sales (₹)' if metric == 'revenue' else 'units' }} by month</h2>
+    {% if charts.amazon.series %}<div class="chart-box"><canvas id="ch-amazon"></canvas></div>
+    {% else %}<p class="muted">No Amazon numbers yet. Upload a file on the <a href="/brands">Brand tracker</a> page (Units or Sales by month, per product).</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Google search interest (India)</h2>
+    {% if charts.trends.series %}<div class="chart-box"><canvas id="ch-trends"></canvas></div>
+      <div class="hint">0-100 on one shared scale: 100 is the busiest month for any of these searches. Read from Google Trends{% if charts.trends.fetched %} on {{ charts.trends.fetched|fdate('%d %b %Y') }}{% endif %}, monthly.</div>
+    {% else %}<p class="muted">Not read yet. It runs by itself, or save the searches below to read them now.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Google reviews across stores</h2>
+    {% if charts.reviews.series %}<div class="chart-box"><canvas id="ch-reviews"></canvas></div>
+      <div class="hint">Total reviews on Google Maps across open stores, at each month end. The month-on-month rise is a footfall signal.</div>
+    {% else %}<p class="muted">{% if google %}Fills in after the next store refresh.{% else %}Needs the Google Maps key (Places API), which is free at our volume. Once it's added, ratings and review counts update with every store refresh.{% endif %}</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Stores open</h2>
+    {% if charts.stores.series %}<div class="chart-box"><canvas id="ch-stores"></canvas></div>
+      <div class="hint">From store tracking: each store counts from when it was first seen until it closed.</div>
+    {% else %}<p class="muted">No stores mapped yet.</p>{% endif %}
+  </div>
+</div>
+
+{% if charts.amazon_brands.series|length > 1 %}
+<div class="card" style="margin-top:16px">
+  <h2>{{ c.name }} on Amazon by brand</h2>
+  <div class="chart-box"><canvas id="ch-brands"></canvas></div>
+</div>
+{% endif %}
+
+{% if table.rows %}
+<div class="card" style="margin-top:16px">
+  <h2>Products: {{ 'sales (₹)' if metric == 'revenue' else 'units' }}, last {{ table.months|length }} months</h2>
+  <div class="table-wrap"><table class="mini">
+    <tr><th>Product</th><th>Brand</th>{% for m in table.months %}<th class="num">{{ m }}</th>{% endfor %}<th class="num">MoM</th></tr>
+    {% for r in table.rows %}<tr><td>{{ r.product }}</td><td><small>{{ r.brand or '' }}</small></td>
+      {% for v in r['values'] %}<td class="num">{{ SBfmt(v, 'inr' if metric == 'revenue' else None) }}</td>{% endfor %}
+      <td class="num">{% if r.mom is not none %}<span class="{{ 'up' if r.mom >= 0 else 'down' }}">{{ '▲' if r.mom >= 0 else '▼' }} {{ '%.0f'|format(r.mom|abs) }}%</span>{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:16px">
+  <h2>What to compare</h2>
+  <form method="post" action="/brands/{{ c.id }}/settings">
+    <div class="form-grid">
+      <div class="field"><label>Google searches (up to 5, the first is this company)</label><input type="text" name="trend_terms" value="{{ terms|join(', ') }}">
+        <div class="hint">e.g. Amul ghee, Mother Dairy ghee. Use what people type: a brand name, or brand + product if the name is a common word ("Galaxy shoes").</div></div>
+      <div class="field"><label>Its brands (for the news and to match Amazon rows)</label><input type="text" name="brands" value="{{ c.news_keywords or '' }}"></div>
+    </div>
+    <button class="btn sm primary">Save & read Google Trends</button>
+    <span class="hint">Peers come from the competitor list on the <a href="/companies/{{ c.id }}">company page</a>, or else its store group.</span>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/charts.js?v=4"></script>
+<script>
+  const order = {{ entity_order|tojson }};
+  SBChart.line('ch-amazon', {{ charts.amazon|tojson }}, { order, unit: {{ ('inr' if metric == 'revenue' else none)|tojson }} });
+  SBChart.line('ch-trends', {{ {'labels': charts.trends.labels, 'series': charts.trends.series}|tojson }}, { max: 100 });
+  SBChart.line('ch-reviews', {{ {'labels': charts.reviews.labels, 'series': charts.reviews.series}|tojson }}, { order, zero: false });
+  SBChart.line('ch-stores', {{ charts.stores|tojson }}, { order });
+  SBChart.line('ch-brands', {{ charts.amazon_brands|tojson }}, { unit: {{ ('inr' if metric == 'revenue' else none)|tojson }} });
+</script>
+{% endblock %}

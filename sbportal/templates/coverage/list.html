@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Companies we track{% endblock %}
+{% macro chg(v, digits=1) -%}
+  {%- if v is none %}<span class="muted">–</span>{% else %}<span class="{{ 'up' if v >= 0 else 'down' }}">{{ '+' if v >= 0 }}{{ ('%.' ~ digits ~ 'f')|format(v) }}%</span>{% endif -%}
+{%- endmacro %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><h1>Companies we track</h1>
+    <div class="sub">Every listed company we've worked on (ideas, the research library and the SB sheet): share price (NSE, or BSE when that's the only listing), quarterly results, earnings calls and exchange filings. Private companies are listed separately with their news and any reported financials.
+      {% if status.prices_at %}Prices read {{ status.prices_at.strftime('%d %b %H:%M') }}.{% endif %}</div></div>
+  <div class="actions">
+    <details class="pick"><summary class="btn">+ Track a company</summary>
+      <div class="pick-menu right" style="width:300px">
+        <form method="post" action="/coverage/add" class="stack">
+          <input type="text" name="name" placeholder="Company name, e.g. Acme Industries" required>
+          <input type="text" name="sector" placeholder="Sector (optional)">
+          <button class="btn primary sm">Track it</button>
+          <div class="hint">Listed companies are matched to their Screener page; prices and results follow in a minute.</div>
+        </form>
+      </div></details>
+    <form method="post" action="/coverage/refresh" class="inline"><button class="btn" {{ 'disabled' if status.running }}>{{ 'Reading…' if status.running else '↻ Prices & results now' }}</button></form>
+  </div>
+</div>
+
+<div class="lib-stats">
+  {% for key, label in [('all', 'Listed companies'), ('active', 'Working on now'), ('past', 'Worked on before'), ('alerts', 'Price alerts, 3 days'), ('private', 'Private companies')] %}
+  <a class="lib-stat {{ 'on' if show == key }}" href="{{ page_args(request, show=None if key == 'all' else key) }}"><span>{{ label }}</span><b>{{ counts[key] }}</b></a>
+  {% endfor %}
+</div>
+
+{% if alerts %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h2>Price alerts</h2><span class="hint">Last 3 days · thresholds on Admin</span></div>
+  {% for a in alerts[:12] %}
+  <div class="alert-row"><span class="alert-kind k-{{ a.kind }}">{{ {'move': 'Big move', 'unusual': 'Unusual move', 'week': 'Week', 'volume': 'Volume', 'high52': '52-wk high', 'low52': '52-wk low', 'results': 'Results'}[a.kind] }}</span>
+    <a href="/coverage/{{ a.company_id }}"><b>{{ a.company.name }}</b></a> <span>{{ a.text }}</span> <small class="muted">{{ a.day|relday }}</small></div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form class="filters" method="get">
+  {% if show != 'all' %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+  <input type="search" name="q" value="{{ qp.get('q', '') }}" placeholder="Search name, ticker, sector">
+  <select name="sector" onchange="this.form.submit()"><option value="">All sectors</option>{% for s in sectors %}<option {{ 'selected' if qp.get('sector') == s }}>{{ s }}</option>{% endfor %}</select>
+  <select name="sort" onchange="this.form.submit()">
+    {% for k, l in [('work', 'Working on first'), ('name', 'Name'), ('d1', 'Day change'), ('w1', 'Week change'), ('m1', 'Month change'), ('y1', 'Year change'), ('news', 'Most news')] if show != 'private' or k in ('work', 'name', 'news') %}<option value="{{ k }}" {{ 'selected' if sort == k }}>Sort: {{ l }}</option>{% endfor %}
+  </select>
+  <span class="hint" style="margin-left:auto">{{ rows|length }} companies</span>
+</form>
+
+{% if show == 'private' %}
+<div class="card" style="padding:0">
+<div class="table-wrap"><table class="cov-table">
+  <tr><th>Company</th><th>Our work</th><th>Sector</th><th>Reported financials</th><th class="num">News 30d</th></tr>
+  {% for r in rows %}{% set c = r.c %}
+  <tr><td><a class="co" href="/coverage/{{ c.id }}">{{ c.name }}</a></td>
+    <td><span class="pill {{ r.colour }}">{{ r.state }}</span></td>
+    <td><small>{{ r.sector or '' }}</small></td>
+    <td>{% if r.fin %}<a href="{{ r.fin.url }}" target="_blank" rel="noopener" title="{{ r.fin.title }}">{{ r.fin.title[:90] }}{{ '…' if r.fin.title|length > 90 }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+    <td class="num">{% if r.news %}<a href="/coverage/{{ c.id }}#news">{{ r.news }}</a>{% else %}<span class="muted">0</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="empty">No companies match.</td></tr>{% endfor %}
+</table></div>
+</div>
+{% else %}
+<div class="card" style="padding:0">
+<div class="table-wrap"><table class="cov-table">
+  <tr><th>Company</th><th>Our work</th><th class="num">Price ₹</th><th class="num">Day</th><th class="num">Week</th><th class="num">Month</th><th class="num">Year</th><th>3 months</th><th class="num">Volume</th><th>Latest quarter</th><th>Concall / results</th><th class="num">News 30d</th></tr>
+  {% for r in rows %}{% set c = r.c %}{% set s = r.s %}
+  <tr class="{{ 'has-alert' if r.alert }}">
+    <td><a class="co" href="/coverage/{{ c.id }}">{{ c.name }}</a>{% if r.alert %} <span title="Price alert in the last 3 days">⚑</span>{% endif %}
+      <div class="hint">{% if c.is_listed %}{{ c.exchange or 'NSE' }}: {{ c.ticker }}{% if c.listed_name and c.listed_name|lower != c.name|lower %} · {{ c.listed_name }}{% endif %}{% else %}Private{% endif %}{% if r.sector %} · {{ r.sector }}{% endif %}</div></td>
+    <td><span class="pill {{ r.colour }}">{{ r.state }}</span>
+      {% if r.research %}<div class="hint" title="{{ r.research|map(attribute='title')|join(', ') }}">{{ r.research|length }} note{{ 's' if r.research|length != 1 }}</div>{% endif %}</td>
+    {% if s %}
+    <td class="num"><b>{{ '{:,.2f}'.format(s.close) }}</b>{% if s.day < today() %}<div class="hint">{{ s.day|fdate('%d %b') }}</div>{% endif %}</td>
+    <td class="num">{{ chg(s.d1) }}</td><td class="num">{{ chg(s.w1) }}</td><td class="num">{{ chg(s.m1) }}</td><td class="num">{{ chg(s.y1, 0) }}</td>
+    <td>{% if r.spark %}<svg class="spark-mini" viewBox="0 0 96 26" width="96" height="26"><polyline points="{{ r.spark }}" class="{{ 'up' if r.spark_up else 'down' }}"/></svg>{% endif %}</td>
+    <td class="num">{% if s.vol_x %}<span class="{{ 'vol-hot' if s.vol_x >= 2 else 'muted' }}">{{ '%.1f'|format(s.vol_x) }}×</span>{% else %}–{% endif %}</td>
+    {% else %}
+    <td class="num muted">{{ '…' if c.is_listed else '' }}</td><td></td><td></td><td></td><td></td><td></td><td></td>
+    {% endif %}
+    <td>{% if r.q %}<b>{{ r.q.label }}</b>
+        <div class="hint">Sales {{ chg(r.q.sales_yoy, 0) }} · Profit {{ chg(r.q.profit_yoy, 0) }}</div>
+      {% elif r.fin %}<a href="{{ r.fin.url }}" target="_blank" rel="noopener" class="hint" title="{{ r.fin.title }}">{{ r.fin.title[:70] }}{{ '…' if r.fin.title|length > 70 }}</a>
+      {% endif %}</td>
+    <td>{% if r.next %}<span class="pill amber">Results {{ r.next|fdate('%d %b') }}</span>{% endif %}
+      {% if r.call %}<div class="hint">Call {{ r.call.day|fdate('%b %Y') }}{% if r.call.url %} · <a href="{{ r.call.url }}" target="_blank" rel="noopener">transcript</a>{% endif %}</div>{% endif %}</td>
+    <td class="num">{% if r.news %}<a href="/coverage/{{ c.id }}#news">{{ r.news }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="12" class="empty">No companies match.</td></tr>
+  {% endfor %}
+</table></div>
+</div>
+<p class="hint">Day = change since the previous close (live in market hours, about 15 minutes behind). Week, month and year compare with the close 7, 30 and 365 days back. Volume = today's shares traded against the 20-day average. Latest quarter = sales and net profit growth on the same quarter last year (Screener, consolidated where available).</p>
+{% endif %}
+{% endblock %}

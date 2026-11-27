@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "macros.html" import options %}
+{% block title %}{{ 'Edit ' ~ c.name if c else 'New contact' }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ 'Edit ' ~ c.name if c else 'New contact card' }}</h1>
+  {% if c %}<a class="btn" href="/contacts/{{ c.id }}">Cancel</a>{% endif %}</div>
+
+<form method="post" action="{{ '/contacts/%d/edit' % c.id if c else '/contacts/new' }}">
+<div class="split">
+  <div class="card">
+    <h2>Who</h2>
+    <div class="form-grid">
+      <div class="field"><label>Name *</label><input type="text" name="name" value="{{ c.name if c else '' }}" required autofocus></div>
+      <div class="field"><label>Occupation / designation</label><input type="text" name="designation" value="{{ c.designation or '' if c else '' }}" placeholder="e.g. Owner, Sales head, Research analyst"></div>
+      <div class="field"><label>Phone</label><input type="tel" name="phone" value="{{ c.phone or '' if c else '' }}" data-dupcheck="{{ c.id if c else 0 }}" placeholder="98xxxxxxxx"></div>
+      <div class="field"><label>Other phone</label><input type="tel" name="alt_phone" value="{{ c.alt_phone or '' if c else '' }}"></div>
+      <div class="full warn-box" id="dup-box" hidden style="margin-bottom:12px"></div>
+      <div class="field"><label>Email</label><input type="email" name="email" value="{{ c.email or '' if c else '' }}"></div>
+      <div class="field"><label>LinkedIn / website</label><input type="text" name="linkedin" value="{{ c.linkedin or '' if c else '' }}"></div>
+      <div class="field"><label>Company (name only)</label><input type="text" name="organisation" value="{{ c.organisation or '' if c else '' }}" placeholder="e.g. Waaree Energies. Leave blank if none"></div>
+      <div class="field"><label>Type of contact</label><select name="contact_type">{{ options(cfg.CONTACT_TYPES, c.contact_type if c else None, '—') }}</select></div>
+      <div class="field"><label>Sector</label><input type="text" name="sector" value="{{ c.sector or '' if c else '' }}"></div>
+      <div class="field"><label>Linked company in portal (optional)</label>
+        <select name="company_id"><option value="">— not linked —</option>{% for co in companies %}<option value="{{ co.id }}" {{ 'selected' if c and c.company_id == co.id }}>{{ co.name }}</option>{% endfor %}</select></div>
+      <div class="field full"><label>Address</label><textarea name="address" style="min-height:60px">{{ c.address or '' if c else '' }}</textarea></div>
+      <div class="field"><label>City</label><input type="text" name="city" value="{{ c.city or '' if c else '' }}"></div>
+      <div class="field"><label>State</label><input type="text" name="state" value="{{ c.state or '' if c else '' }}" list="states" placeholder="auto-filled from city"></div>
+      <div class="field full"><label>Tags</label><input type="text" name="tags" value="{{ c.tags or '' if c else '' }}" placeholder="comma separated, e.g. luggage, north india, high-value"></div>
+      <div class="field full"><label>Background (what they do, how we know them)</label><textarea name="background">{{ c.background or '' if c else '' }}</textarea></div>
+    </div>
+    <datalist id="states">{% for s in ['Andhra Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Odisha','Puducherry','Punjab','Rajasthan','Tamil Nadu','Telangana','Uttar Pradesh','Uttarakhand','West Bengal'] %}<option value="{{ s }}">{% endfor %}</datalist>
+  </div>
+
+  {% if not c %}
+  <div class="card">
+    <h2>First meeting (optional)</h2>
+    <div class="field"><label>What was discussed</label><textarea name="m_notes" placeholder="Key takeaways, numbers they shared, who else to talk to…" style="min-height:140px"></textarea></div>
+    <div class="form-grid">
+      <div class="field"><label>Date</label><input type="date" name="m_date" value="{{ today().isoformat() }}"></div>
+      <div class="field"><label>Met by</label><select name="m_met_by">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == user.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>How</label><select name="m_mode">{{ options(cfg.MEETING_MODES, 'In person') }}</select></div>
+      <div class="field"><label>Where</label><input type="text" name="m_place" placeholder="Store, expo, office…"></div>
+      <div class="field"><label>Meet again on</label><input type="date" name="m_follow_up"></div>
+      <div class="field"><label>For project</label><select name="m_project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+      <div class="field full"><label>At event</label><select name="m_event_id"><option value="">—</option>{% for e in events %}<option value="{{ e.id }}">{{ e.name }} ({{ e.start_date|fdate('%b %Y') }})</option>{% endfor %}</select></div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+<div class="actions" style="margin-top:16px"><button class="btn primary">Save contact</button></div>
+</form>
+{% endblock %}

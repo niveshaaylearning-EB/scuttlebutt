@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, phone_link, pager, pill with context %}
+{% block title %}Contact cards{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Contact cards</h1><div class="sub">Everyone the team has met, with a dated meeting log on each card · {{ total }} shown</div></div>
+  <div class="actions">
+    <button class="btn" data-open="imp">Import Excel</button>
+    <a class="btn" href="/contacts/export.xlsx{{ page_args(request, page=None) }}">Export</a>
+    <a class="btn primary" href="/contacts/new">+ New contact</a>
+  </div>
+</div>
+
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ request.query_params.get('q','') }}" placeholder="Name, company, phone, email, tag…">
+  <select name="type">{{ options(cfg.CONTACT_TYPES, request.query_params.get('type'), 'All types') }}</select>
+  <select name="sector">{{ options(sectors, request.query_params.get('sector'), 'All sectors') }}</select>
+  <select name="city">{{ options(cities, request.query_params.get('city'), 'All cities') }}</select>
+  <select name="met_by"><option value="">Met by anyone</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if request.query_params.get('met_by') == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select>
+  <select name="followup"><option value="">Any follow-up</option><option value="due" {{ 'selected' if request.query_params.get('followup') == 'due' }}>Follow-up due</option></select>
+  <select name="sort"><option value="recent">Recently updated</option><option value="name" {{ 'selected' if request.query_params.get('sort') == 'name' }}>Name A-Z</option><option value="org" {{ 'selected' if request.query_params.get('sort') == 'org' }}>Organisation</option></select>
+  <input type="hidden" name="view" value="{{ view }}">
+  <button class="btn">Filter</button>
+  {% if request.query_params %}<a class="btn ghost" href="/contacts">Clear</a>{% endif %}
+  <span class="seg" style="margin-left:auto">
+    <a href="{{ page_args(request, view='cards') }}" class="{{ 'on' if view == 'cards' }}">Cards</a>
+    <a href="{{ page_args(request, view='table') }}" class="{{ 'on' if view == 'table' }}">Table</a>
+  </span>
+</form>
+
+{% if not rows %}<div class="card empty">No contacts match. <a href="/contacts/new">Add one</a>.</div>
+{% elif view == 'table' %}
+<div class="card" style="padding:0"><div class="table-wrap"><table>
+  <tr><th>Name</th><th>Company</th><th>Sector</th><th>Type</th><th>Phone</th><th>Email</th><th>City</th><th>Last met</th><th>Follow-up</th></tr>
+  {% for c in rows %}{% set last = c.last_meeting %}{% set fu = c.open_follow_up %}
+  <tr>
+    <td><a href="/contacts/{{ c.id }}"><b>{{ c.name }}</b></a><br><small class="muted">{{ c.designation or '' }}</small></td>
+    <td>{{ c.organisation or '' }}</td><td><small>{{ c.sector or '' }}</small></td>
+    <td><small>{{ c.contact_type or '' }}</small></td>
+    <td class="mono">{{ phone_link(c.phone) }}</td>
+    <td>{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</td>
+    <td>{{ c.city or '' }}</td>
+    <td><small>{% if last %}{{ last.meeting_date|fdate('%d %b %y') if last.meeting_date else 'undated' }}{% if last.met_by %} · {{ last.met_by.full_name }}{% endif %}{% endif %}</small></td>
+    <td>{% if fu %}<span class="pill {{ 'red' if fu.follow_up_date < today() else 'blue' }}">{{ fu.follow_up_date|fdate('%d %b') }}</span>{% endif %}</td>
+  </tr>{% endfor %}
+</table></div></div>
+{% else %}
+<div class="cards">
+  {% for c in rows %}{% set last = c.last_meeting %}{% set fu = c.open_follow_up %}
+  <div class="ccard">
+    <div class="top">
+      <span class="avatar lg">{{ (c.name[:1] ~ (c.name.split()[1][:1] if c.name.split()|length > 1 else ''))|upper }}</span>
+      <div style="min-width:0">
+        <a class="name" href="/contacts/{{ c.id }}">{{ c.name }}</a>
+        {% if c.designation %}<div class="org">{{ c.designation }}</div>{% endif %}
+        {% if c.organisation %}<div class="org"><b style="color:var(--ink)">{{ c.organisation }}</b></div>{% endif %}
+        {% if c.contact_type %}<span class="tag">{{ c.contact_type }}</span>{% endif %}
+      </div>
+    </div>
+    {% if c.sector %}<div class="row"><span class="muted">Sector</span> {{ c.sector }}</div>{% endif %}
+    {% if c.phone %}<div class="row">☎ {{ phone_link(c.phone) }}</div>{% endif %}
+    {% if c.email %}<div class="row">✉ <a href="mailto:{{ c.email }}">{{ c.email }}</a></div>{% endif %}
+    {% if c.city or c.address %}<div class="row">⌂ <span>{{ c.city or '' }}{% if c.state %}, {{ c.state }}{% endif %}</span></div>{% endif %}
+    {% if last %}<div class="last"><small class="muted">{{ last.meeting_date|fdate('%d %b %Y') if last.meeting_date else 'Undated' }}{% if last.met_by %} · {{ last.met_by.full_name }}{% endif %}</small><br>{{ (last.notes or '')[:150] }}{% if (last.notes or '')|length > 150 %}…{% endif %}</div>{% endif %}
+    <div class="foot">
+      <span>{{ c.meetings|length }} meeting{{ '' if c.meetings|length == 1 else 's' }}</span>
+      {% if fu %}<span class="pill {{ 'red' if fu.follow_up_date < today() else 'blue' }}">Meet again {{ fu.follow_up_date|relday }}</span>{% endif %}
+      <a class="btn sm" href="/contacts/{{ c.id }}#log">+ Meeting</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{{ pager(page, pages) }}
+
+<dialog id="imp">
+  <form method="post" action="/contacts/import" enctype="multipart/form-data">
+    <div class="dh"><b>Import contacts from Excel</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <p>Columns are matched by their headings (Name, Phone, Email, Organisation, Designation, Type, Sector, City, Comment, Date, Met by). People whose phone number is already in the portal are not duplicated.</p>
+      <p><a href="/contacts/template.xlsx">Download the template</a></p>
+      <input type="file" name="file" accept=".xlsx,.xlsm" required>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Import</button></div>
+  </form>
+</dialog>
+{% endblock %}

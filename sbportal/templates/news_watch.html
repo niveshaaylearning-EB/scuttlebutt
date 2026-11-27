@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}How we search the news{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="hint" href="/news">← News</a><h1>How we search the news</h1>
+    <div class="sub">Every company we track, the ones we're working on first. Those are searched each morning before the WhatsApp digest; the others once a day early in the morning.</div></div>
+</div>
+<div class="card">
+  <p class="hint" style="margin-top:0">
+    <b>Search the news as</b>: the names it goes by in the news, comma-separated (legal name, short name, flagship brand). When a name is an everyday word, put the words it must appear with in brackets: <i>Galaxy (footwear, shoes, heels)</i> finds the footwear brand and skips plays and cinemas. Left empty, a listed company is searched by its listed name next to market words (shares, results, order, crore...); a private one by its own name, and a one-word name then needs a sector or a one-liner.
+    <b>Brands</b>: products to search for too (e.g. a dairy company: its ghee, paneer and milk brands). Peers come from the company's competitor list on its Sampling page.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Company</th><th>Sector</th><th style="min-width:300px">Search the news as</th><th style="min-width:200px">Brands / products to watch</th><th>Peers</th><th></th></tr>
+    {% for w in watch %}
+    <tr id="c{{ w.company_id }}">
+      <td>{% if w.company_id %}<a href="/coverage/{{ w.company_id }}"><b>{{ w.name }}</b></a>{% else %}<b>{{ w.name }}</b>{% endif %}
+        {% if w.active %}<span class="pill green">Working on</span>{% endif %}
+        {% if w.about %}<br><small class="muted">{{ w.about }}</small>{% endif %}</td>
+      <td><small>{{ w.sector or '' }}</small></td>
+      <td>{% if w.company_id %}<input form="watch{{ w.company_id }}" type="text" name="search_as" value="{{ w.search_as }}" placeholder="{{ w.terms[0][0] if w.terms else w.name }}" style="width:100%">{% endif %}
+        {% if not w.terms %}<div><span class="pill amber">Not searched</span> <small class="muted">Nothing says what it does yet: fill this in, or add its sector</small></div>
+        {% elif not w.search_as %}<div class="hint">Searched as {% for n, ws in w.terms %}<b>{{ n }}</b>{% if ws %} with {{ ws[:4]|join(', ') }}{{ '…' if ws|length > 4 }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
+      <td>{% if w.company_id %}<input form="watch{{ w.company_id }}" type="text" name="brands" value="{{ companies[w.company_id].news_keywords or '' }}" placeholder="brand, product, …" style="width:100%">{% endif %}</td>
+      <td><small>{{ w.peers|join(', ') or '—' }}</small>{% if w.company_id %} <a class="hint" href="/companies/{{ w.company_id }}">edit</a>{% endif %}</td>
+      <td>{% if w.company_id %}<form id="watch{{ w.company_id }}" method="post" action="/news/watch/{{ w.company_id }}"><button class="btn sm">Save</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endblock %}

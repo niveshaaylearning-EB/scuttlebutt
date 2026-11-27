@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Event sources{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Event sources & filters</h1><div class="sub">Where events are fetched from, and which words hide fun or irrelevant events automatically.</div></div>
+  <a class="btn" href="/events">← Events</a>
+</div>
+{% if fetching %}<div class="flash warn" data-poll="/events/fetch-status">Fetching… the page refreshes when done.</div>{% endif %}
+<div class="split">
+  <div class="card" style="padding:0">
+    <div class="table-wrap"><table>
+      <tr><th>Source</th><th>Last run</th><th></th></tr>
+      {% for s in sources %}
+      <tr style="{{ '' if s.enabled else 'opacity:.5' }}">
+        <td><b>{{ s.name }}</b><br><small>{{ s.url|linkify }}</small> <span class="tag">{{ s.parser }}</span></td>
+        <td><small>{{ s.last_run_at|fdate('%d %b %H:%M') if s.last_run_at else 'never' }}</small><br><small class="muted">{{ s.last_status or '' }}</small></td>
+        <td style="white-space:nowrap">
+          <form method="post" action="/events/sources/{{ s.id }}/test" class="inline"><button class="btn sm">Test</button></form>
+          <form method="post" action="/events/sources/{{ s.id }}/toggle" class="inline"><button class="btn sm ghost">{{ 'Disable' if s.enabled else 'Enable' }}</button></form>
+          <form method="post" action="/events/sources/{{ s.id }}/delete" class="inline" data-confirm="Remove this source?"><button class="btn sm ghost">✕</button></form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table></div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <h2>WhatsApp: PE events group</h2>
+      {% if not wa.configured %}
+        <p class="muted">Not set up. Add EVOLUTION_API_URL, EVOLUTION_API_KEY and EVOLUTION_INSTANCE to .env, then restart the portal.</p>
+      {% else %}
+        <p>{% if wa.ok %}<span class="tag ok">Connected</span>{% else %}<span class="tag bad">{{ wa.state }}</span>{% endif %}
+          {% if wa.name %} as <b>{{ wa.name }}</b>{% endif %}{% if wa.number %} (+91 {{ wa.number }}){% endif %}</p>
+        <p>Reads the group <b>{{ wa.group }}</b> every {{ wa.every }} minutes and adds new events in India to <b>To review</b>. Read-only: the portal never sends or reads any other chat.</p>
+        {% if wa.error %}<p class="muted">{{ wa.error }}</p>{% endif %}
+        <p class="muted">{% if wa.last %}Last read {{ wa.last[:16]|replace('T', ' ') }}: {{ wa.summary }}{% else %}Not read yet.{% endif %}</p>
+        <form method="post" action="/events/whatsapp-sync" class="inline"><button class="btn primary" {{ 'disabled' if wa.running }}>{{ 'Reading…' if wa.running else '↻ Read new messages now' }}</button></form>
+        <form method="post" action="/events/whatsapp-sync" class="inline"><input type="hidden" name="full" value="1"><button class="btn ghost" title="Re-reads every message in the group. Events your team edited keep their edits.">Re-read whole history</button></form>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h2>Add a source</h2>
+      <form method="post" action="/events/sources">
+        <div class="field"><label>Name</label><input type="text" name="name" placeholder="e.g. Bombay Exhibition Centre"></div>
+        <div class="field"><label>Page listing events</label><input type="url" name="url" placeholder="https://…" required></div>
+        <div class="field"><label>Reader</label><select name="parser"><option value="jsonld">Standard (most event sites)</option><option value="tradeindia">TradeIndia layout</option></select></div>
+        <button class="btn primary">Add</button>
+        <div class="hint">Works with any page that publishes events in the standard schema.org format. That covers most venue sites, AllEvents and India Expo Mart. Click <b>Test</b> after adding to check it finds events. 10times.com blocks automated access.</div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Hide events containing</h2>
+      <form method="post" action="/events/keywords">
+        <textarea name="keywords" style="min-height:260px;font-family:monospace;font-size:12px">{{ keywords }}</textarea>
+        <div class="hint">One word or phrase per line, matched against the event name. Hidden events stay under Events &gt; Hidden, so nothing is lost.</div>
+        <label class="check" style="margin-top:8px"><input type="checkbox" name="reapply" value="1" checked> Re-check events already in the list</label>
+        <div><button class="btn primary" style="margin-top:6px">Save</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

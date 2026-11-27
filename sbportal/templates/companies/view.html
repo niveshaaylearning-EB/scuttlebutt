@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, phone_link, pill %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<link rel="stylesheet" href="/static/vendor/MarkerCluster.css">
+<link rel="stylesheet" href="/static/vendor/MarkerCluster.Default.css">
+{% endblock %}
+{% block content %}
+{% set qp = request.query_params %}
+<div class="page-head">
+  <div><h1>{{ c.name }}</h1>
+    <div class="sub">{{ c.kind }}{% if c.industry %} · {{ c.industry }}{% endif %}{% if c.ticker %} · {{ c.ticker }}{% endif %}
+      · <b>{{ by_state|sum(attribute=1) }}</b> open locations in <b>{{ by_state|length }}</b> states · <b id="sample-count">{{ c.locations|selectattr('in_sample')|list|length }}</b> in sample
+      {% for g in groups %} · <a class="chip" href="/groups/{{ g.id }}">{{ g.name }}</a>{% endfor %}</div></div>
+  <div class="actions">
+    <button class="btn" data-open="edit-co">Edit details</button>
+    <a class="btn" href="/companies/{{ c.id }}/export.xlsx{{ page_args(request) }}">Export (filtered)</a>
+    <a class="btn primary" href="/projects/new?company_id={{ c.id }}">Start scuttlebutt</a>
+  </div>
+</div>
+
+{% if job and job.running %}
+  <div class="flash warn" data-poll="/companies/{{ c.id }}/job">Searching for stores… this page refreshes automatically.</div>
+{% elif job and job.message %}
+  <div class="flash {{ 'error' if job.error else 'ok' }}">{{ job.message }}</div>
+{% endif %}
+
+<div class="split">
+  <div class="stack">
+    <div class="card" style="padding:10px">
+      <div id="map" class="map"></div>
+      <div class="hint" style="padding:6px 4px 0">{{ map_points|length }} of {{ locs|length }} shown on map. Dark-ringed dots are in your sample.
+        {% if pending_geo %}{{ pending_geo }} addresses are still being located in the background.{% endif %}
+        <form method="post" action="/companies/{{ c.id }}/geocode" class="inline"><button class="btn sm ghost">Re-locate missing pins</button></form></div>
+    </div>
+
+    <div class="card">
+      <form class="filters" method="get">
+        <input type="search" name="q" value="{{ qp.get('q','') }}" placeholder="Search name, address, area">
+        <select name="state"><option value="">All states</option>{% for s, n in by_state %}<option value="{{ s }}" {{ 'selected' if qp.get('state') == s }}>{{ 'Unknown' if s == '-' else s }} ({{ n }})</option>{% endfor %}</select>
+        <select name="city"><option value="">All cities</option>{% for s, n in by_city %}{% if s != '-' %}<option value="{{ s }}" {{ 'selected' if qp.get('city') == s }}>{{ s }} ({{ n }})</option>{% endif %}{% endfor %}</select>
+        {% if kinds|length > 1 %}<select name="kind">{{ options(kinds, qp.get('kind'), 'All types') }}</select>{% endif %}
+        <label class="check"><input type="checkbox" name="sample" value="1" {{ 'checked' if qp.get('sample') == '1' }} onchange="this.form.submit()"> Show only my sample</label>
+        {% if qp %}<a class="btn ghost sm" href="/companies/{{ c.id }}">Clear</a>{% endif %}
+      </form>
+      <div class="table-wrap" style="max-height:640px">
+      <table>
+        <tr><th title="Tick a store to put it in your sample (the stores you'll call or visit)">In sample</th><th>Name</th><th>Address</th><th>City / State</th><th>Phone</th><th title="Contacted">Called</th><th title="Visited">Visited</th><th></th></tr>
+        {% for l in locs %}
+        <tr class="{{ 'closed-loc' if l.closed_at }}">
+          <td><input type="checkbox" data-toggle-loc="{{ l.id }}" data-field="in_sample" {{ 'checked' if l.in_sample }}></td>
+          <td><b>{{ l.name }}</b>{% if l.closed_at %} <span class="pill red">closed {{ l.closed_at|fdate('%d %b') }}</span>{% elif l.id in new_ids %} <span class="pill green">new</span>{% endif %}<br><small class="muted">{{ l.kind }}{% if l.rating %} · <span class="star">★</span> {{ l.rating }} ({{ l.reviews_count or 0 }}){% endif %}{% if l.business_status and l.business_status != 'OPERATIONAL' %} · <span class="pill red">{{ l.business_status|replace('_',' ')|lower }}</span>{% endif %}</small></td>
+          <td class="clip"><small>{{ l.address or '' }}</small>{% if l.website %}<br><small>{{ l.website|linkify }}</small>{% endif %}{% if l.email %}<br><small><a href="mailto:{{ l.email }}">{{ l.email }}</a></small>{% endif %}</td>
+          <td>{{ l.city or '' }}<br><small class="muted">{{ l.state or '' }}{% if l.pincode %} {{ l.pincode }}{% endif %}</small></td>
+          <td class="mono"><small>{{ phone_link(l.phone) }}</small></td>
+          <td><input type="checkbox" data-toggle-loc="{{ l.id }}" data-field="contacted" {{ 'checked' if l.contacted }}></td>
+          <td><input type="checkbox" data-toggle-loc="{{ l.id }}" data-field="visited" {{ 'checked' if l.visited }}></td>
+          <td style="white-space:nowrap">
+            {% if l.lat %}<a class="btn sm ghost" href="https://www.google.com/maps/search/?api=1&query={{ l.lat }},{{ l.lng }}" target="_blank" rel="noopener" title="Open in Google Maps">⌖</a>{% endif %}
+            <button class="btn sm ghost" data-open="loc-{{ l.id }}">Edit</button>
+            <dialog id="loc-{{ l.id }}">
+              <form method="post" action="/locations/{{ l.id }}/edit">
+                <div class="dh"><b>{{ l.name }}</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+                <div class="db"><div class="form-grid">
+                  <div class="field"><label>Name</label><input type="text" name="name" value="{{ l.name }}"></div>
+                  <div class="field"><label>Type</label><select name="kind">{{ options(cfg.LOCATION_KINDS, l.kind) }}</select></div>
+                  <div class="field full"><label>Address</label><textarea name="address" style="min-height:60px">{{ l.address or '' }}</textarea></div>
+                  <div class="field"><label>Area</label><input type="text" name="area" value="{{ l.area or '' }}"></div>
+                  <div class="field"><label>City</label><input type="text" name="city" value="{{ l.city or '' }}"></div>
+                  <div class="field"><label>State</label><select name="state">{{ options(states, l.state, '—') }}</select></div>
+                  <div class="field"><label>Pincode</label><input type="text" name="pincode" value="{{ l.pincode or '' }}"></div>
+                  <div class="field"><label>Phone</label><input type="text" name="phone" value="{{ l.phone or '' }}"></div>
+                  <div class="field"><label>Email</label><input type="text" name="email" value="{{ l.email or '' }}"></div>
+                  <div class="field"><label>Website</label><input type="text" name="website" value="{{ l.website or '' }}"></div>
+                  <div class="field"><label>Lat, Lng (optional fix)</label><div style="display:flex;gap:6px"><input type="text" name="lat" value="{{ l.lat or '' }}" placeholder="lat"><input type="text" name="lng" value="{{ l.lng or '' }}" placeholder="lng"></div></div>
+                  <div class="field full"><label>Notes</label><textarea name="notes">{{ l.notes or '' }}</textarea></div>
+                  <div class="full"><label class="check"><input type="checkbox" name="in_sample" value="1" {{ 'checked' if l.in_sample }}> In sample</label>
+                    <label class="check"><input type="checkbox" name="contacted" value="1" {{ 'checked' if l.contacted }}> Contacted</label>
+                    <label class="check"><input type="checkbox" name="visited" value="1" {{ 'checked' if l.visited }}> Visited</label></div>
+                  <div class="full hint">Source: {{ l.source or 'unknown' }}{% if l.geocode_status %} · map pin: {{ l.geocode_status }}{% endif %}</div>
+                </div></div>
+                <div class="df">
+                  <button class="btn danger" formaction="/locations/{{ l.id }}/delete" formnovalidate onclick="return confirm('Remove this location?')">Delete</button>
+                  <span style="flex:1"></span>
+                  <button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button>
+                </div>
+              </form>
+            </dialog>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty">No locations{% if qp %} match these filters{% endif %}. Use <b>Find stores</b>, import an Excel list, or add one by hand.</td></tr>
+        {% endfor %}
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h2>Automatic mapping</h2>
+      <p class="hint" style="margin-top:0">Finds the website{% if c.website %} ({{ c.website|short_url }}){% endif %}, reads its store / dealer / distributor pages and searches maps. This runs by itself when the company is added as an idea.</p>
+      <form method="post" action="/companies/{{ c.id }}/automap"><button class="btn primary" {{ 'disabled' if job and job.running }}>Map automatically now</button></form>
+      <hr>
+      <form method="post" action="/companies/{{ c.id }}/competitors">
+        <label>Competitors (each gets mapped too)</label>
+        <textarea name="competitors" style="min-height:60px" placeholder="e.g. Samsonite, Safari, VIP, Uppercase">{{ c.competitors or '' }}</textarea>
+        <button class="btn sm" style="margin-top:6px">Save & map competitors</button>
+      </form>
+      {% if competitor_rows %}<div class="chips" style="margin-top:8px">{% for co, n in competitor_rows %}<a class="chip" href="/companies/{{ co.id }}">{{ co.name }} · {{ n }}</a>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="card">
+      <h2>Store tracking</h2>
+      <form method="post" action="/companies/{{ c.id }}/store-url">
+        <label>Store page, re-read every 15 days</label>
+        <div style="display:flex;gap:4px"><input type="text" name="store_url" value="{{ c.store_url or '' }}" placeholder="https://brand.com/store-locator">
+          <button class="btn sm" name="refresh_now" value="1">Save & read</button></div>
+      </form>
+      <div class="hint">{% if c.last_store_refresh_at %}Last read {{ c.last_store_refresh_at|fdate('%d %b %Y') }}: {{ c.last_store_refresh_note }}{% else %}Not read yet.{% endif %}
+        New stores show as openings, and stores gone twice in a row as closures. {% if not groups %}Add the company to a <a href="/groups">group</a> to compare it with peers.{% endif %}</div>
+      {% if store_changes %}<hr>
+        {% for ch in store_changes[:12] %}<div class="chg"><span class="pill {{ 'green' if ch.kind != 'closed' else 'red' }}">{{ ch.kind }}</span> {{ ch.name }}<small class="muted"> · {{ ch.city or '' }} · {{ ch.at|fdate('%d %b') }}</small></div>{% endfor %}
+      {% endif %}
+    </div>
+    <div class="card">
+      <h2>From the brand's own store page</h2>
+      <p class="hint" style="margin-top:0">The most complete source. Paste the link to the company's "Stores" / "Store locator" page. If the site blocks us, open the page in your browser, press Ctrl+S and upload the saved file.</p>
+      <form method="post" action="/companies/{{ c.id }}/brand-stores" enctype="multipart/form-data">
+        <div class="field"><input type="url" name="url" placeholder="https://www.brand.com/stores"></div>
+        <div class="field"><label>…or saved page (.html)</label><input type="file" name="page" accept=".html,.htm,.mhtml,.txt"></div>
+        <button class="btn primary">Read stores</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Search maps</h2>
+      <form method="post" action="/companies/{{ c.id }}/find-stores">
+        <div class="field"><label>Search word</label><input type="text" name="keyword" value="store" placeholder="store / dealer / showroom / distributor"></div>
+        <div class="field"><label>Only these cities (optional)</label><input type="text" name="cities" placeholder="e.g. Pune, Jaipur, Lucknow"></div>
+        <label class="check"><input type="checkbox" name="deep" value="1"> Deep search across {{ majors|length }} major cities (slower, finds more)</label>
+        <div class="field"><label>Save results as</label><select name="kind">{{ options(cfg.LOCATION_KINDS, 'Store') }}</select></div>
+        <button class="btn primary" {{ 'disabled' if job and job.running }}>Search {{ 'Google Maps' if google else 'OpenStreetMap' }}</button>
+        <div class="hint">{{ c.last_store_search_note or 'Not searched yet.' }}{% if not google %} OpenStreetMap coverage of Indian stores is thin. Add a Google Maps key for full results.{% endif %}</div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Pick a sample</h2>
+      <form method="post" action="/companies/{{ c.id }}/sample">
+        <div class="form-grid">
+          <div class="field"><label>Sample size</label><input type="number" name="size" min="1" max="{{ c.locations|length }}" placeholder="e.g. 25"></div>
+          <div class="field"><label>From state</label><select name="state"><option value="">All states</option>{% for s, n in by_state %}{% if s != '-' %}<option value="{{ s }}">{{ s }}</option>{% endif %}{% endfor %}</select></div>
+        </div>
+        <div class="hint" style="margin-bottom:8px">Spreads the sample across states in proportion to store count, with at least one per state. You can tick and untick by hand afterwards.</div>
+        <button class="btn primary" name="action" value="pick">Pick randomly</button>
+        <button class="btn" name="action" value="clear" onclick="return confirm('Untick every location?')">Clear sample</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>By state</h2></div>
+      <ul class="list-compact scroll">
+        {% set maxn = (by_state[0][1] if by_state else 1) %}
+        {% for s, n in by_state %}
+        <li style="display:block"><div style="display:flex;justify-content:space-between"><a href="?state={{ s|urlencode }}">{{ 'Unknown' if s == '-' else s }}</a><span>{{ n }}{% if sampled_by_state.get(s) %} · <b>{{ sampled_by_state.get(s) }}</b> sampled{% endif %}</span></div>
+          <div class="bar"><i style="width:{{ (100 * n / maxn)|round(1) }}%"></i></div></li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Add locations</h2>
+      <details class="edit" open><summary>Add one by hand</summary>
+        <form method="post" action="/companies/{{ c.id }}/locations/new">
+          <div class="field"><input type="text" name="name" placeholder="Store / dealer name"></div>
+          <div class="field"><textarea name="address" placeholder="Full address with pincode" style="min-height:60px"></textarea></div>
+          <div class="form-grid">
+            <div class="field"><input type="text" name="city" placeholder="City"></div>
+            <div class="field"><input type="text" name="phone" placeholder="Phone"></div>
+          </div>
+          <div class="field"><select name="kind">{{ options(cfg.LOCATION_KINDS, 'Store') }}</select></div>
+          <button class="btn sm primary">Add</button>
+        </form>
+      </details>
+      <hr>
+      <form method="post" action="/companies/{{ c.id }}/import" enctype="multipart/form-data">
+        <label>Import from Excel</label>
+        <input type="file" name="file" accept=".xlsx,.xlsm" required style="margin-bottom:6px">
+        <select name="kind" style="margin-bottom:6px">{{ options(cfg.LOCATION_KINDS, 'Store') }}</select>
+        <button class="btn sm">Import</button>
+        <div class="hint">Headings are matched automatically: Name, Address, Area, City, State, Pincode, Phone, Email. <a href="/locations/template.xlsx">Template</a></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Details</h2>
+      <dl class="kv">
+        <dt>HQ</dt><dd>{{ c.hq_address or '—' }}</dd>
+        <dt>Phone</dt><dd>{{ phone_link(c.phone) or '—' }}</dd>
+        <dt>Email</dt><dd>{{ c.email or '—' }}</dd>
+        <dt>Website</dt><dd>{{ c.website|linkify if c.website else '—' }}</dd>
+        {% if c.notes %}<dt>Notes</dt><dd>{{ c.notes|nl2br }}</dd>{% endif %}
+      </dl>
+      {% if projects %}<hr><h3>Scuttlebutt work</h3>{% for p in projects %}<div><a href="/projects/{{ p.id }}">{{ p.title }}</a> {{ pill(p.status) }} <small class="muted">{{ p.start_date|fdate('%b %Y') }}</small></div>{% endfor %}{% endif %}
+      {% if contacts %}<hr><h3>Contacts</h3>{% for p in contacts %}<div><a href="/contacts/{{ p.id }}">{{ p.name }}</a> <small class="muted">{{ p.designation or '' }}</small></div>{% endfor %}{% endif %}
+    </div>
+  </div>
+</div>
+
+<dialog id="edit-co">
+  <form method="post" action="/companies/{{ c.id }}/edit">
+    <div class="dh"><b>Edit {{ c.name }}</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db"><div class="form-grid">
+      <div class="field"><label>Name</label><input type="text" name="name" value="{{ c.name }}"></div>
+      <div class="field"><label>Kind</label><select name="kind">{{ options(['Company', 'Industry group'], c.kind) }}</select></div>
+      <div class="field"><label>Industry</label><input type="text" name="industry" value="{{ c.industry or '' }}"></div>
+      <div class="field"><label>Ticker</label><input type="text" name="ticker" value="{{ c.ticker or '' }}"></div>
+      <div class="field"><label>Listed / Private</label><select name="listed">{{ options(['Listed', 'Private'], c.listed, '—') }}</select></div>
+      <div class="field"><label>Website</label><input type="text" name="website" value="{{ c.website or '' }}"></div>
+      <div class="field full"><label>HQ address</label><textarea name="hq_address" style="min-height:60px">{{ c.hq_address or '' }}</textarea></div>
+      <div class="field"><label>Phone</label><input type="text" name="phone" value="{{ c.phone or '' }}"></div>
+      <div class="field"><label>Email</label><input type="text" name="email" value="{{ c.email or '' }}"></div>
+      <div class="field full"><label>Notes</label><textarea name="notes">{{ c.notes or '' }}</textarea></div>
+    </div></div>
+    <div class="df">
+      {% if user.is_admin %}<button class="btn danger" formaction="/companies/{{ c.id }}/delete" onclick="return confirm('Delete {{ c.name }} and all its {{ c.locations|length }} locations?')">Delete company</button><span style="flex:1"></span>{% endif %}
+      <button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/vendor/leaflet.markercluster.js"></script>
+<script>
+  const pts = {{ map_points|tojson }};
+  const map = SBMap.create('map');
+  const cluster = L.markerClusterGroup({ maxClusterRadius: 40, showCoverageOnHover: false });
+  pts.forEach(p => cluster.addLayer(SBMap.marker(p, p.sample ? '#b45309' : '#0e7c66').bindPopup(SBMap.popup(p))));
+  map.addLayer(cluster);
+  if (pts.length) map.fitBounds(cluster.getBounds(), { padding: [30, 30], maxZoom: 13 });
+</script>
+{% endblock %}

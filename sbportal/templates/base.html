@@ -1,0 +1,65 @@
+<!doctype html>
+{% set theme_pref = request.cookies.get('sb_theme') if request.cookies.get('sb_theme') in ('light', 'dark', 'auto') else 'light' %}
+<html lang="en" data-theme="{{ 'dark' if theme_pref == 'dark' else 'light' }}" data-theme-pref="{{ theme_pref }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Scuttlebutt Portal{% endblock %} · Niveshaay</title>
+  {# Auto follows the device; decided before the page paints, so it doesn't flash light first #}
+  <script>(function () { var r = document.documentElement; if (r.dataset.themePref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches) r.dataset.theme = 'dark'; })();</script>
+  <link rel="stylesheet" href="/static/style.css?v=17">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><b>Scuttlebutt Portal</b><span>Niveshaay Research</span></div>
+    <nav class="nav">
+      {% macro nav(href, icon, label, match=None) -%}
+        {% set m = match or href %}
+        <a href="{{ href }}" class="{{ 'active' if (path == href or (m != '/' and path.startswith(m))) else '' }}"><span class="ico">{{ icon }}</span>{{ label }}</a>
+      {%- endmacro %}
+      {{ nav('/', '◧', 'Dashboard') }}
+      <div class="sep">Field work</div>
+      {{ nav('/tracker', '✓', 'Ideas tracker') }}
+      {{ nav('/contacts', '☎', 'Contact cards') }}
+      {{ nav('/companies', '⌖', 'Sampling: stores & map') }}
+      {{ nav('/projects', '▤', 'Research library') }}
+      {{ nav('/spend', '₹', 'Trips & spend') }}
+      <div class="sep">Watch</div>
+      {{ nav('/coverage', '◈', 'Companies we track') }}
+      {{ nav('/vahan', '⊞', 'Vehicle registrations') }}
+      {{ nav('/events', '◷', 'Events & expos') }}
+      {{ nav('/brands', '↗', 'Brand tracker') }}
+      {{ nav('/news', '✎', 'News') }}
+      {% if user and user.is_admin %}
+      <div class="sep">Settings</div>
+      {{ nav('/admin', '⚙', 'Admin') }}
+      {% endif %}
+    </nav>
+    {% if user %}
+    <div class="side-user">
+      <div><div style="color:#fff;font-weight:600">{{ user.full_name }}</div>
+        <a href="/account">⚙ Settings</a> · <a href="/logout">Sign out</a></div>
+    </div>
+    {% endif %}
+  </aside>
+  <main class="main">
+    <div class="topbar">
+      <button class="btn sm menu-btn" type="button">☰</button>
+      <form action="/search"><input type="search" name="q" placeholder="Search contacts, companies, stores, projects, events…" value="{{ request.query_params.get('q','') if path == '/search' else '' }}"></form>
+      <div class="actions" style="margin-left:auto">
+        <a class="btn sm" href="/contacts/new">+ Contact</a>
+        <a class="btn sm" href="/tracker?tab=new">+ Idea</a>
+      </div>
+    </div>
+    <div class="content">
+      {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="/static/app.js?v=10"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

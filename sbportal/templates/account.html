@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+{% set mode = login_mode() %}
+<div class="page-head"><div><h1>Settings</h1><div class="sub">{% if mode == 'microsoft' %}Signed in with Microsoft as <b>{{ user.full_name }}</b>{% if user.ms_account %} ({{ user.ms_account }}){% endif %}{% else %}Signed in as <b>{{ user.full_name }}</b>{% endif %}. <a href="/logout">Sign out</a></div></div></div>
+<div class="grid g2">
+ <div class="stack">
+  <div class="card" id="appearance">
+    <h2>Appearance</h2>
+    {% set theme_pref = request.cookies.get('sb_theme') if request.cookies.get('sb_theme') in ('light', 'dark', 'auto') else 'light' %}
+    <div class="theme-pick" role="group" aria-label="Colours">
+      {% for k, label in [('light', '☀ Light'), ('dark', '☾ Dark'), ('auto', 'Auto')] %}<button type="button" data-theme-set="{{ k }}" class="{{ 'on' if theme_pref == k }}">{{ label }}</button>{% endfor %}
+    </div>
+    <div class="hint" style="margin-top:8px">Auto follows your computer or phone. Kept for this browser, so each device can have its own.</div>
+  </div>
+  <div class="card">
+    <h2>Profile</h2>
+    <form method="post" action="/account/profile">
+      <div class="field"><label>Name</label><input type="text" name="full_name" value="{{ user.full_name }}" maxlength="100"></div>
+      <button class="btn">Save</button>
+    </form>
+  </div>
+  <div class="card" id="contact">
+    <h2>Email and WhatsApp</h2>
+    <dl class="kv"><dt>Email</dt><dd>{{ user.email or '—' }}</dd><dt>WhatsApp</dt><dd>{{ '+' ~ user.whatsapp if user.whatsapp else '—' }}</dd></dl>
+    <p class="hint" style="margin-top:4px">Sign-in codes go to both. They're saved here, so you only type one of them to sign in.</p>
+    {% if change %}
+    <form method="post" action="/account/contact/verify" style="margin-top:10px">
+      <div class="field"><label>Code sent to your new {{ 'email' if change.channel == 'email' else 'WhatsApp number' }} ({{ change.shown }})</label>
+        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" autofocus></div>
+      <button class="btn primary" name="action" value="verify">Save the new {{ 'email' if change.channel == 'email' else 'number' }}</button>
+      <button class="btn ghost" name="action" value="cancel" formnovalidate>Cancel</button>
+    </form>
+    {% else %}
+    {% if can_whatsapp %}<form method="post" action="/account/contact" class="filters" style="margin:10px 0 0">
+      <input type="hidden" name="channel" value="whatsapp">
+      <input type="tel" name="value" placeholder="New WhatsApp number" required style="min-width:200px">
+      <button class="btn sm">Change WhatsApp number</button></form>{% endif %}
+    {% if can_email %}<form method="post" action="/account/contact" class="filters" style="margin:8px 0 0">
+      <input type="hidden" name="channel" value="email">
+      <input type="email" name="value" placeholder="New email" required style="min-width:200px">
+      <button class="btn sm">Change email</button></form>{% endif %}
+    <div class="hint">A code goes to the new one first; it's saved once you type the code.</div>
+    {% endif %}
+  </div>
+ </div>
+  <div class="stack">
+    <div class="card">
+      <h2>Microsoft 365: Outlook, OneDrive and SharePoint</h2>
+      {% if not outlook_enabled %}
+        <p class="muted">Not set up yet. An admin needs to register an app in Microsoft Azure and add its details to the <code>.env</code> file (steps in README). Until then, use the <b>Add to calendar (.ics)</b> button on any event.</p>
+      {% elif outlook_connected %}
+        <p>Connected as <b>{{ user.ms_account }}</b>. The portal can:</p>
+        <ul class="hint" style="margin-top:0"><li>add events you're attending to your calendar</li><li>import conference invites</li><li>link OneDrive and SharePoint files and folders to ideas without uploading</li></ul>
+        <p class="hint">If you connected before documents were added, disconnect and connect again so the portal can see your files.</p>
+        <form method="post" action="/outlook/disconnect"><button class="btn danger sm">Disconnect</button></form>
+      {% else %}
+        <p class="muted">Connect once to link OneDrive / SharePoint documents to ideas, and to sync events with your Outlook calendar.</p>
+        <a class="btn primary" href="/outlook/connect">Connect Microsoft 365</a>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h2>Google Drive</h2>
+      {% if not google_enabled %}
+        <p class="muted">Not set up yet. An admin needs to create a Google OAuth client and add its ID and secret to <code>.env</code> (steps in README).</p>
+      {% elif user.google_token_json %}
+        <p>Connected as <b>{{ user.google_account or 'your Google account' }}</b>. The portal can find and link Drive files and folders to ideas. Read-only: it never changes your files.</p>
+        <form method="post" action="/google/disconnect"><button class="btn danger sm">Disconnect</button></form>
+      {% else %}
+        <p class="muted">Connect once so the portal can search your Drive and link files and folders to ideas. Read-only, and nothing is copied.</p>
+        <a class="btn primary" href="/google/connect">Connect Google Drive</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

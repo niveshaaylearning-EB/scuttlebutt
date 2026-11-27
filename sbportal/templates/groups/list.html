@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Groups & store changes{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Groups & store changes</h1>
+    <div class="sub">Put peers together (e.g. EV two-wheelers) to compare their store networks. Every company in a group has its store page re-read every 15 days: new stores show as <b>openings</b>, and stores gone from the page twice in a row show as <b>closures</b>.
+      {% if progress.running %}<br><span class="pill blue">Refreshing</span> {{ progress.current or '' }}…{% endif %}</div></div>
+  <div class="actions"><a class="btn" href="/companies">← Companies</a><button class="btn primary" data-open="new-group">+ New group</button></div>
+</div>
+
+<div class="grid g2">
+  <div class="stack">
+    {% for g in groups %}
+    {% set tot = namespace(open=0, o30=0, c30=0) %}
+    {% for c in g.companies %}{% set s = stats[c.id] %}{% set tot.open = tot.open + s.open %}{% set tot.o30 = tot.o30 + s.o30 %}{% set tot.c30 = tot.c30 + s.c30 %}{% endfor %}
+    <a class="lib-card" href="/groups/{{ g.id }}" style="min-height:0">
+      <div class="lib-top"><h3 style="margin:0">{{ g.name }}</h3><span class="lib-meta">{{ g.companies|length }} companies</span></div>
+      <div class="grp-nums"><span><b>{{ tot.open }}</b> stores</span><span class="up">+{{ tot.o30 }} opened</span><span class="down">−{{ tot.c30 }} closed</span><small class="muted">last 30 days</small></div>
+      <table class="mini">
+        {% for c in g.companies %}{% set s = stats[c.id] %}
+        <tr><td>{{ c.name }}</td><td class="num"><b>{{ s.open }}</b></td>
+          <td class="num up">{% if s.o30 %}+{{ s.o30 }}{% endif %}</td><td class="num down">{% if s.c30 %}−{{ s.c30 }}{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+    </a>
+    {% else %}
+    <div class="card empty">No groups yet. Click <b>+ New group</b>, e.g. "EV two-wheelers": Ultraviolette, Ather, Ola Electric, Ampere, Bajaj Chetak.</div>
+    {% endfor %}
+  </div>
+  <div class="card">
+    <h2>Openings & closures, last 30 days</h2>
+    {% for ch in recent %}
+    <div class="chg"><span class="pill {{ 'green' if ch.kind != 'closed' else 'red' }}">{{ ch.kind }}</span>
+      <b>{{ ch.company.name }}</b> · {{ ch.name }}<small class="muted"> · {{ ch.city or '' }}{% if ch.state %}, {{ ch.state }}{% endif %} · {{ ch.at|fdate('%d %b') }}</small></div>
+    {% else %}<p class="muted">Nothing yet. The first read of each store page is the starting point. Changes show from the next refresh, 15 days later (or press <b>Refresh now</b> on a group).</p>{% endfor %}
+  </div>
+</div>
+
+<dialog id="new-group">
+  <form method="post" action="/groups">
+    <div class="dh"><b>New group</b><button type="button" class="btn sm ghost" data-close>✕</button></div>
+    <div class="db">
+      <div class="field"><label>Name</label><input type="text" name="name" required placeholder="e.g. EV two-wheelers"></div>
+      <div class="field"><label>Companies, one per line or comma separated</label><textarea name="companies" placeholder="Ultraviolette, Ather Energy, Ola Electric, Ampere, Bajaj Chetak"></textarea></div>
+      <div class="hint">New names are added as companies and their stores are found automatically.</div>
+    </div>
+    <div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Create</button></div>
+  </form>
+</dialog>
+{% endblock %}

@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% from "macros.html" import options, phone_link, pill %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div style="display:flex;gap:14px;align-items:center">
+    <span class="avatar lg">{{ (c.name[:1] ~ (c.name.split()[1][:1] if c.name.split()|length > 1 else ''))|upper }}</span>
+    <div><h1>{{ c.name }}</h1>
+      <div class="sub">{% if c.organisation %}<b>{{ c.organisation }}</b>{% endif %}{% if c.designation %} · {{ c.designation }}{% endif %}
+        {% if c.contact_type %} {{ pill(c.contact_type, 'teal') }}{% endif %}</div></div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/contacts/{{ c.id }}/edit">Edit</a>
+    <form method="post" action="/contacts/{{ c.id }}/delete" class="inline" data-confirm="Delete {{ c.name }} and the whole meeting log?"><button class="btn danger">Delete</button></form>
+  </div>
+</div>
+
+{% if dupes %}
+<div class="warn-box" style="margin-bottom:16px">Same phone number as:
+  {% for o in dupes %}<a href="/contacts/{{ o.id }}"><b>{{ o.name }}</b></a> ({{ o.organisation or 'no organisation' }})
+    <form method="post" action="/contacts/{{ c.id }}/merge" class="inline" data-confirm="Merge {{ o.name }} into this card? Their meetings move here and the duplicate is removed."><input type="hidden" name="other_id" value="{{ o.id }}"><button class="btn sm">Merge into this card</button></form>{% endfor %}
+</div>
+{% endif %}
+
+<div class="split-r">
+  <div class="stack">
+    <div class="card">
+      <dl class="kv">
+        <dt>Phone</dt><dd class="mono">{{ phone_link(c.phone) or '—' }}{% if c.phone %} · <a href="https://wa.me/91{{ (c.phone|tel)[-10:] }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}</dd>
+        {% if c.alt_phone %}<dt>Other phone</dt><dd class="mono">{{ phone_link(c.alt_phone) }}</dd>{% endif %}
+        <dt>Email</dt><dd>{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% else %}—{% endif %}</dd>
+        <dt>Company</dt><dd>{{ c.organisation or '—' }}</dd>
+        <dt>Occupation</dt><dd>{{ c.designation or '—' }}</dd>
+        <dt>Sector</dt><dd>{{ c.sector or '—' }}</dd>
+        <dt>Address</dt><dd>{{ c.address|nl2br if c.address else '—' }}</dd>
+        <dt>City / state</dt><dd>{{ c.city or '—' }}{% if c.state %}, {{ c.state }}{% endif %}</dd>
+        {% if c.company %}<dt>In Sampling</dt><dd><a href="/companies/{{ c.company.id }}">{{ c.company.name }}</a></dd>{% endif %}
+        {% if c.linkedin %}<dt>Link</dt><dd>{{ c.linkedin|linkify }}</dd>{% endif %}
+        {% if c.tags %}<dt>Tags</dt><dd>{% for t in c.tags.split(',') if t.strip() %}<span class="tag">{{ t.strip() }}</span>{% endfor %}</dd>{% endif %}
+        <dt>Added</dt><dd><small>{{ c.created_at|fdate }}{% if c.created_by %} by {{ c.created_by.full_name }}{% endif %}{% if c.source and c.source != 'Portal' %} · {{ c.source }}{% endif %}</small></dd>
+      </dl>
+      {% if c.background %}<hr><h3>Background</h3><div>{{ c.background|nl2br }}</div>{% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Linked scuttlebutt work</h2>
+      {% for p in c.projects %}<div><a href="/projects/{{ p.id }}">{{ p.title }}</a> {{ pill(p.status) }}</div>{% else %}<p class="muted">Not linked to any project. Many contacts don't need one, like analysts or founders.</p>{% endfor %}
+      <details class="edit" style="margin-top:8px"><summary>Change links</summary>
+        <form method="post" action="/contacts/{{ c.id }}/projects">
+          <input type="text" placeholder="Filter…" data-filter-list="plist" style="margin-bottom:6px">
+          <div id="plist" class="scroll" style="max-height:220px">
+            {% set linked = c.projects|map(attribute='id')|list %}
+            {% for p in projects %}<label class="check" style="display:flex"><input type="checkbox" name="project_ids" value="{{ p.id }}" {{ 'checked' if p.id in linked }}> {{ p.title }}</label>{% endfor %}
+            {% for p in c.projects if p not in projects %}<label class="check" style="display:flex"><input type="checkbox" name="project_ids" value="{{ p.id }}" checked> {{ p.title }}</label>{% endfor %}
+          </div>
+          <button class="btn sm primary" style="margin-top:6px">Save links</button>
+        </form>
+      </details>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card" id="log">
+      <h2>Log a meeting</h2>
+      <form method="post" action="/contacts/{{ c.id }}/meetings">
+        <div class="field"><textarea name="m_notes" placeholder="What did you discuss? Numbers, trends, names they mentioned…" required></textarea></div>
+        <div class="form-grid3">
+          <div class="field"><label>Date</label><input type="date" name="m_date" value="{{ today().isoformat() }}"></div>
+          <div class="field"><label>Met by</label><select name="m_met_by">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == user.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+          <div class="field"><label>How</label><select name="m_mode">{{ options(cfg.MEETING_MODES, 'In person') }}</select></div>
+          <div class="field"><label>Where</label><input type="text" name="m_place"></div>
+          <div class="field"><label>Meet again on</label><input type="date" name="m_follow_up"></div>
+          <div class="field"><label>For project</label><select name="m_project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          {% if c.open_follow_up %}<label class="check"><input type="checkbox" name="close_previous" value="1" checked> Mark the pending follow-up ({{ c.open_follow_up.follow_up_date|fdate('%d %b') }}) as done</label>{% else %}<span></span>{% endif %}
+          <button class="btn primary">Add to log</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Meeting log ({{ c.meetings|length }})</h2>
+      {% if c.meetings %}
+      <div class="timeline">
+        {% for m in c.meetings %}
+        <div class="tl-item">
+          <div class="meta">
+            <b style="color:var(--ink)">{{ m.meeting_date|fdate('%d %b %Y') if m.meeting_date else 'Date not recorded' }}</b>
+            {% if m.met_by %}<span>· {{ m.met_by.full_name }}</span>{% endif %}
+            {% if m.mode %}<span class="tag">{{ m.mode }}</span>{% endif %}
+            {% if m.place %}<span>@ {{ m.place }}</span>{% endif %}
+            {% if m.project %}<a href="/projects/{{ m.project.id }}" class="tag">{{ m.project.title }}</a>{% endif %}
+            {% if m.event %}<a href="/events/{{ m.event.id }}" class="tag">{{ m.event.name }}</a>{% endif %}
+          </div>
+          <div class="body">{{ m.notes }}</div>
+          {% if m.follow_up_date %}
+          <div class="fu">
+            {% if m.follow_up_done %}<span class="pill green">Followed up ✓</span>{% else %}<span class="pill {{ 'red' if m.follow_up_date < today() else 'blue' }}">Meet again {{ m.follow_up_date|fdate('%d %b %Y') }} ({{ m.follow_up_date|relday }})</span>{% endif %}
+            <form method="post" action="/meetings/{{ m.id }}/done" class="inline"><button class="btn sm ghost">{{ 'Reopen' if m.follow_up_done else 'Mark done' }}</button></form>
+          </div>
+          {% endif %}
+          <details class="edit"><summary>Edit</summary>
+            <form method="post" action="/meetings/{{ m.id }}/edit">
+              <div class="field"><textarea name="m_notes">{{ m.notes }}</textarea></div>
+              <div class="form-grid3">
+                <div class="field"><label>Date</label><input type="date" name="m_date" value="{{ m.meeting_date.isoformat() if m.meeting_date else '' }}"></div>
+                <div class="field"><label>Met by</label><select name="m_met_by"><option value="">—</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == m.met_by_id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+                <div class="field"><label>How</label><select name="m_mode">{{ options(cfg.MEETING_MODES, m.mode, '—') }}</select></div>
+                <div class="field"><label>Where</label><input type="text" name="m_place" value="{{ m.place or '' }}"></div>
+                <div class="field"><label>Meet again on</label><input type="date" name="m_follow_up" value="{{ m.follow_up_date.isoformat() if m.follow_up_date else '' }}"></div>
+                <div class="field"><label>Project</label><select name="m_project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if p.id == m.project_id }}>{{ p.title }}</option>{% endfor %}{% if m.project and m.project not in projects %}<option value="{{ m.project.id }}" selected>{{ m.project.title }}</option>{% endif %}</select></div>
+              </div>
+              <button class="btn sm primary">Save</button>
+            </form>
+            <form method="post" action="/meetings/{{ m.id }}/delete" data-confirm="Delete this meeting entry?" style="margin-top:6px"><button class="btn sm danger">Delete entry</button></form>
+          </details>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty">No meetings logged yet. Add the first one above.</div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
