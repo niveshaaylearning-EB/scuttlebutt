@@ -2,9 +2,9 @@
 
 Every minute:
 * reads new messages in the group, and messages team members send NiaTech directly. In the group only a message
-  that tags NiaTech's number is for it; anything else is the team talking and is left alone (Rohit, 28 Nov 2026).
-  Rohit (admin) tagging NiaTech with "Diya make a deck for Acme by tomorrow evening" makes a follow-up task,
-  NiaTech confirms it in the group, and a tagged "done" / "done #12" closes it. The AI brain (agent.py) reads each
+  that tags NiaTech's number or replies to one of its messages is for it; anything else is the team talking and is
+  left alone (Rohit, 28 Nov 2026). Rohit (admin) tagging NiaTech with "Diya make a deck for Acme by tomorrow
+  evening" makes a follow-up task, NiaTech confirms it in the group, and "done" in reply to it closes it. The AI brain (agent.py) reads each
   message first: it also logs trips sent in plain words and answers questions from the portal's data. With the
   brain off or unsure, the plain rules (tasks_parse) read it;
 * sends task reminders before office hours end on the due day;
@@ -183,8 +183,19 @@ def _tracked_project(db, text: str) -> Project | None:
 
 
 def _done_hint(in_group: bool) -> str:
-    """How to tick something off: in a group NiaTech only hears messages that tag it."""
-    return "tag me with *done*" if in_group else "reply *done*"
+    """How to tick something off: in a group NiaTech only hears messages that tag it or reply to it."""
+    return "reply to my message (or tag me) with *done*" if in_group else "reply *done*"
+
+
+def _replies_to_me(ctx: dict, own: str | None, lid_map: dict) -> bool:
+    """A reply to one of NiaTech's own messages (its author on the quoted message, or a message it sent)."""
+    author = ctx.get("participant") or ""
+    if own and author and (lid_map.get(author) or _digits(author)) == own:
+        return True
+    if ctx.get("stanzaId"):
+        with session_scope() as db:
+            return bool(db.scalar(select(WaMessage.id).where(WaMessage.wa_id == ctx["stanzaId"])))
+    return False
 
 
 def handle_message(rec: dict, sender_id: int, in_group: bool, lid_map: dict, phone_to_user: dict):
@@ -193,11 +204,11 @@ def handle_message(rec: dict, sender_id: int, in_group: bool, lid_map: dict, pho
         return
     ctx = _context(rec)
     msg_id = (rec.get("key") or {}).get("id")
-    # In a group, only a message that tags NiaTech's number is for NiaTech; anything else is the team talking (Rohit,
-    # 28 Nov 2026). Direct messages to NiaTech are always for it.
+    # In a group, only a message that tags NiaTech's number or replies to one of its messages is for NiaTech; anything
+    # else is the team talking (Rohit, 28 Nov 2026). Direct messages to NiaTech are always for it.
     own = _own["number"]
     tags_me = [j for j in ctx.get("mentionedJid") or [] if own and (lid_map.get(j) or _digits(j)) == own]
-    if in_group and not tags_me:
+    if in_group and not tags_me and not _replies_to_me(ctx, own, lid_map):
         return
     for j in tags_me:  # "@9198… Diya make the deck" -> "Diya make the deck"
         text = re.sub(rf"@{_digits(j)}\b[\s,:]*", "", text).strip()
@@ -249,7 +260,7 @@ def handle_message(rec: dict, sender_id: int, in_group: bool, lid_map: dict, pho
             uid = phone_to_user.get(lid_map.get(j) or _digits(j))
             if uid and uid not in mentioned:
                 mentioned.append(uid)
-        addressed = True  # a direct message, or a group message that tags NiaTech (anything else stopped above)
+        addressed = True  # a direct message, or a group message tagging / replying to NiaTech (others stopped above)
 
         # the AI brain reads it first; with the brain off, over its budget or unsure, the plain rules below do
         if agent.worth_reading(text, sender, in_group, addressed):
@@ -485,7 +496,7 @@ def announce_tasks(db, tasks: list[Task], by: User, reply_to: str | None = None)
     rem = remind_at(first, db)
     rem_txt = (f"reminder {clock_list([rem.time()])}{'' if rem.date() == first.due_at.date() else ' ' + rem.strftime('%a')} · "
                if not first.remind_times and first.due_at and rem and rem > now() else "")
-    notify.queue(f"task:{first.id}:new", f"{head}\n_{rem_txt}tag me with *done* when finished_", "task", mentions=who,
+    notify.queue(f"task:{first.id}:new", f"{head}\n_{rem_txt}reply *done* to this when finished_", "task", mentions=who,
                  task_id=first.id, db=db)
     if reply_to:
         _confirm(db, [], [tasks], reply_to)
@@ -509,7 +520,7 @@ def _remind_text(t: Task) -> str:
         return f"⏰ Reminder: {notify.clean(t.title)}{due}. Reply *done* when it's finished."
     by = _from(t)
     return (f"⏰ {notify.tag(t.assignee)}, reminder{f' from {by}' if by else ''}: {notify.clean(t.title)}{due}. "
-            "Tag me with *done* when finished.")
+            "Reply *done* to this when finished.")
 
 
 def send_reminders():
@@ -626,8 +637,8 @@ def welcome():
                  "👋 Hi team, I'm connected to the Scuttlebutt portal. In this group you'll get:\n"
                  "• 📝 *Follow-ups*: Rohit tags me with a task here (or messages me directly), e.g. _@NiaTech Diya "
                  "make a deck for Acme and pitch it to me by tomorrow evening_. I post it as a note to that person and "
-                 "remind before office hours end. Tag me with *done* when finished. Messages that don't tag me are "
-                 "just the team talking.\n"
+                 "remind before office hours end. Reply *done* to my note when finished. Messages that don't tag me "
+                 "or reply to me are just the team talking.\n"
                  "• ⏰ Anyone can message me _remind me to call the Ather dealer at 4pm_ for their own reminder\n"
                  "• 💡 New ideas and who's assigned\n"
                  "• 📰 A morning digest of news on the companies we track, their peers and sector policy\n"

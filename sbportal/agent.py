@@ -786,5 +786,5 @@ def welcome_text() -> str:
             "• _back from Surat for Acme: flight 6.5k, hotel 3200, cabs 800_ (logs the trip)\n"
             "• _add Brightline to the portal and allot it to me and Hardik_ (Rohit: I add it to the dashboard)\n"
             "• _@NiaTech how did Acme's last quarter look?_ or _who's going to expos this month?_\n"
-            "In the group, tag me for anything you want me to do; messages without the tag are just the team talking. "
-            "Direct messages to me always work.")
+            "In the group, tag me or reply to one of my messages for anything you want me to do; other messages are "
+            "just the team talking. Direct messages to me always work.")
