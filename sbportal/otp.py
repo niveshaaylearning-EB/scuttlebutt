@@ -187,12 +187,17 @@ def start_login(db, raw: str, ip: str | None) -> dict:
         raise Unknown("We don't have that email or number yet. Ask for access below; Rohit approves new people.")
     if not user.can_login:
         raise Refusal("Access for this one was removed. Ask Rohit if you need it back.")
+    return _code_to_user(db, user, "login", ip)
+
+
+def _code_to_user(db, user: User, purpose: str, ip: str | None) -> dict:
+    """One code to every contact saved on the user's profile (sign-in, or opening the owner's private files)."""
     targets = [(ch, addr) for ch, addr in (("email", user.email), ("whatsapp", user.whatsapp))
                if addr and can_send(ch)]
     if not targets:
         raise Refusal("There's nowhere to send your code yet. Ask Rohit to check your email and number in Admin.")
     _check_limits(db, [f"user:{user.id}"], ip)
-    row, code = _new_code(db, "login", f"user:{user.id}", user.id, ip)
+    row, code = _new_code(db, purpose, f"user:{user.id}", user.id, ip)
     sent, failed = [], []
     for ch, addr in targets:
         try:
@@ -215,6 +220,17 @@ def verify_login(db, cid: int | None, code: str | None) -> User:
     if not user or not user.can_login:
         raise Refusal("Access for this one was removed. Ask Rohit if you need it back.")
     return user
+
+
+def start_vault(db, user: User, ip: str | None) -> dict:
+    """A fresh code before the owner's private files open (being signed in isn't enough)."""
+    return _code_to_user(db, user, "vault", ip)
+
+
+def verify_vault(db, user: User, cid: int | None, code: str | None):
+    row = _check(db, cid, code, "vault")
+    if row.ref != user.id:
+        raise Refusal("That code has expired. Ask for a new one.")
 
 
 # ---------------------------------------------------------------- asking for access

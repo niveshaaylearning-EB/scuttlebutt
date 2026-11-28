@@ -87,6 +87,8 @@ LOGIN_DAYS = int(os.environ.get("SB_LOGIN_DAYS", "30"))  # a browser stays signe
 ADMIN_EMAIL = os.environ.get("SB_ADMIN_EMAIL", "").strip().lower()
 ADMIN_WHATSAPP = "".join(ch for ch in os.environ.get("SB_ADMIN_WHATSAPP", "") if ch.isdigit())
 ADMIN_NAME = os.environ.get("SB_ADMIN_NAME", "").strip() or "Admin"
+# Encrypts the owner's private files (sbportal/vault.py). Only ever in the environment, never in the database.
+VAULT_KEY = os.environ.get("SB_VAULT_KEY", "").strip()
 # The portal's own address, for links in WhatsApp messages and emails (the server's domain once it has one)
 BASE_URL = os.environ.get("SB_BASE_URL", f"http://localhost:{PORT}").strip().rstrip("/")
 

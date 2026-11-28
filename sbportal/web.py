@@ -143,6 +143,14 @@ def _login_mode():
 
 
 templates.env.globals["login_mode"] = _login_mode
+
+
+def _is_owner(user):
+    from .vault import is_owner
+    return is_owner(user)
+
+
+templates.env.globals["is_owner"] = _is_owner
 templates.env.tests["startswith"] = lambda s, prefix: str(s or "").startswith(prefix)
 
 

@@ -35,6 +35,7 @@
       {% if user and user.is_admin %}
       <div class="sep">Settings</div>
       {{ nav('/admin', '⚙', 'Admin') }}
+      {% if is_owner(user) %}{{ nav('/vault', '🔒', 'Private files') }}{% endif %}
       {% endif %}
     </nav>
     {% if user %}

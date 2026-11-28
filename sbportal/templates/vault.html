@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Private files{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>🔒 Private files</h1>
+  <div class="sub">Only you can see this page. The files are kept on the server, encrypted, and open only with a fresh code to your email and WhatsApp.</div></div>
+  {% if is_open %}<form method="post" action="/vault/close" class="inline"><button class="btn">Lock now</button></form>{% endif %}
+</div>
+{% if not enabled %}
+<div class="card"><p class="warn-box" style="margin:0">SB_VAULT_KEY isn't set in the environment, so nothing can be stored or opened.</p></div>
+{% elif not is_open %}
+<div class="card" style="max-width:520px">
+  {% if shown %}
+  <h2>Enter your code</h2>
+  <p class="muted" style="margin-top:0">Sent to {{ shown }}.</p>
+  <form method="post" action="/vault/open">
+    <div class="field"><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" autofocus required style="font-size:20px;letter-spacing:.2em"></div>
+    <button class="btn primary">Open</button>
+  </form>
+  <form method="post" action="/vault/code" class="inline" style="margin-top:10px"><button class="btn ghost sm">Send a new code</button></form>
+  {% else %}
+  <h2>Locked</h2>
+  <p class="muted" style="margin-top:0">Being signed in isn't enough here: a fresh code goes to your email and WhatsApp, and the page stays open for 15 minutes.</p>
+  <form method="post" action="/vault/code"><button class="btn primary">Send me a code</button></form>
+  {% endif %}
+</div>
+{% else %}
+<div class="card" style="padding:0;margin-bottom:16px">
+  <div class="card-head" style="padding:14px 16px 0"><h2>{{ files|length }} file{{ 's' if files|length != 1 }}</h2>
+    <span class="hint">Open for {{ minutes_left }} more minute{{ 's' if minutes_left != 1 }} · {% if files %}<a href="/vault/all.zip">download everything (.zip)</a>{% endif %}</span></div>
+  <div class="table-wrap"><table>
+    <tr><th>File</th><th>What it is</th><th class="num">Size</th><th>Saved</th><th></th></tr>
+    {% for f in files %}
+    <tr><td><a href="/vault/{{ f.id }}"><b>{{ f.name }}</b></a></td><td><small>{{ f.note or '' }}</small></td>
+      <td class="num"><small>{{ f.size|filesize }}</small></td><td class="nowrap"><small>{{ f.updated_at|fdate('%d %b %Y %H:%M') }}</small></td>
+      <td><form method="post" action="/vault/{{ f.id }}/delete" class="inline" data-confirm="Delete {{ f.name }} from your private files?"><button class="btn sm ghost">✕</button></form></td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Nothing stored yet.</td></tr>{% endfor %}
+  </table></div>
+</div>
+<div class="card">
+  <h2>Add files</h2>
+  <form method="post" action="/vault/upload" enctype="multipart/form-data" class="filters" style="margin:0">
+    <input type="file" name="files" multiple required>
+    <input type="text" name="note" placeholder="What it is (optional)" style="min-width:260px">
+    <button class="btn primary">Save</button>
+  </form>
+  <div class="hint">A file with the same name replaces the old one. Keys and passwords are safest here and in the server's settings, not on a laptop.</div>
+</div>
+{% endif %}
+{% endblock %}

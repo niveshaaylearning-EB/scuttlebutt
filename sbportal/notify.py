@@ -144,22 +144,37 @@ def flush(limit: int = 20) -> int:
 
 # ---------------------------------------------------------------- team updates
 
+# Idea notes say the idea and who it's allotted to, not who made the change (Rohit, 28 Nov 2026). The person
+# making the change isn't tagged (their name is written plainly).
+
+def _and(parts) -> str:
+    """'A', 'A and B', 'A, B and C'."""
+    parts = list(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else (parts[0] if parts else "")
+
+
 def _names(users) -> str:
-    return ", ".join(u.full_name for u in users) or "no one yet"
+    return _and(u.full_name for u in users) or "no one yet"
+
+
+def _who(u: User, by: User | None) -> str:
+    return u.full_name if by is not None and u.id == by.id else tag(u)
 
 
 def new_idea(p: Project, by: User):
-    sector = f" ({p.industry})" if p.industry else ""
-    who = f"\nAnalysts: {', '.join(tag(a) for a in p.analysts)}" if p.analysts else "\nNot assigned yet."
+    sector = f"\n{clean(p.industry)}" if p.industry else ""
+    who = f"\n👤 Allotted to {_and(_who(a, by) for a in p.analysts)}" if p.analysts else "\n👤 Not allotted yet"
     queue(f"idea:new:{p.id}:{(p.start_date or now()).isoformat()[:10]}",
-          f"💡 *New idea:* {p.title}{sector}\nAdded by {by.full_name}.{who}", "idea", mentions=p.analysts)
+          f"💡 *New idea: {clean(p.title)}*{sector}{who}", "idea",
+          mentions=[a for a in p.analysts if a.id != by.id])
 
 
 def new_recurring(p: Project, by: User):
-    owner = f"\nOwner: {tag(p.owner)}" if p.owner else ""
+    every = (p.frequency or "quarter").lower().replace("quarterly", "quarter").replace("half-yearly", "half-year")
+    owner = f"\n👤 Owner: {_who(p.owner, by)}" if p.owner else ""
     queue(f"idea:recurring:{p.id}:{(p.recurring_since or now()).isoformat()[:10]}",
-          f"↻ *Now tracked every {(p.frequency or 'quarter').lower().replace('quarterly', 'quarter').replace('half-yearly', 'half-year')}:* "
-          f"{p.title}{owner}\nBy {by.full_name}.", "idea", mentions=[p.owner])
+          f"↻ *{clean(p.title)}* is now tracked every {every}{owner}", "idea",
+          mentions=[p.owner] if p.owner and p.owner.id != by.id else [])
 
 
 def _net_change(db, ref: str, key: str, before: str, after: str) -> tuple[str, WaMessage | None] | None:
@@ -191,11 +206,14 @@ def assignment(p: Project, by: User, before: list[User]):
         added = [a for a in p.analysts if a.id not in heard]
         removed = db.scalars(select(User).where(User.id.in_(heard - {a.id for a in p.analysts}))
                              .order_by(User.full_name)).all()
-        name = lambda u: u.full_name if u.id == by.id else tag(u)  # noqa: E731
-        parts = [f"{', '.join(name(u) for u in added)} added" if added else "",
-                 f"{', '.join(name(u) for u in removed)} removed" if removed else ""]
-        now_on = f"On it now: {_names(p.analysts)}" if p.analysts else "No one on it now"
-        text = f"👤 *{clean(p.title)}*: {'; '.join(x for x in parts if x)}\n{now_on} · by {by.full_name}"
+        off = f"{_and(_who(u, by) for u in removed)} taken off"
+        lines = [f"👤 *{clean(p.title)}* allotted to {_and(_who(u, by) for u in added)}" if added
+                 else f"👤 *{clean(p.title)}*: {off}"]
+        if added and removed:
+            lines.append(off)
+        if {a.id for a in p.analysts} != {a.id for a in added}:  # the whole team, unless it's just the new names
+            lines.append(f"Team now: {_names(p.analysts)}" if p.analysts else "No one on it now")
+        text = "\n".join(lines)
         queue(ref, text, "assignment", mentions=[u for u in added + list(removed) if u.id != by.id],
               delay_seconds=90, merge=True, db=db)
 
@@ -210,20 +228,21 @@ def idea_closed(p: Project, by: User, was_closed: bool):
         if _net_change(db, f"idea:closed:{p.id}", f"wa_closed_heard:{p.id}", str(was_closed), str(closed)) is None:
             return
         if closed:
-            span = f"{p.start_date:%d %b} – {p.end_date:%d %b}" if p.start_date and p.end_date else ""
+            span = ("" if not (p.start_date and p.end_date) else f"{p.end_date:%d %b}" if p.start_date == p.end_date
+                    else f"{p.start_date:%d %b} – {p.end_date:%d %b}")
             team = f"{_names(p.analysts)} worked on it" if p.analysts else ""
-            text = f"🏁 *{clean(p.title)}* closed by {by.full_name}" + \
+            text = f"🏁 *{clean(p.title)}* closed" + \
                    (f"\n{' · '.join(x for x in (span, team) if x)}" if span or team else "")
         else:
-            text = f"↩ *{clean(p.title)}* opened again by {by.full_name} ({p.status})"
+            text = f"↩ *{clean(p.title)}* reopened · now at {p.status}"
         queue(f"idea:closed:{p.id}", text, "idea", delay_seconds=60, merge=True, db=db)
 
 
 def owner_change(p: Project, by: User):
     if not p.owner:
         return
-    queue(f"owner:{p.id}:{datetime.now():%Y%m%d}", f"👤 *{p.title}* (recurring) is now owned by {tag(p.owner)}\n"
-          f"By {by.full_name}.", "assignment", mentions=[p.owner], delay_seconds=60, merge=True)
+    queue(f"owner:{p.id}:{datetime.now():%Y%m%d}", f"👤 *{clean(p.title)}* (recurring) is now with {_who(p.owner, by)}",
+          "assignment", mentions=[p.owner] if p.owner.id != by.id else [], delay_seconds=60, merge=True)
 
 
 def fmt_due(d: datetime | None) -> str:

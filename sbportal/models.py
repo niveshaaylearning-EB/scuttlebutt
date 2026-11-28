@@ -82,6 +82,19 @@ class User(Base):
 ON_TEAM = User.can_login.is_(True) & User.team.is_(True)  # the Scuttlebutt team today: analyst lists, tags, tasks
 
 
+class VaultFile(Base):
+    """A private file only the owner can open (vault.py), kept encrypted with SB_VAULT_KEY."""
+    __tablename__ = "vault_files"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    note: Mapped[str | None] = mapped_column(String(300))
+    size: Mapped[int] = mapped_column(Integer)  # before encryption
+    sha256: Mapped[str] = mapped_column(String(64))  # of the original, to tell an unchanged re-upload
+    data: Mapped[bytes] = mapped_column(LargeBinary)  # encrypted
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class LoginCode(Base):
     """A one-time code sent by email or WhatsApp (otp.py). Only a hash of the code is kept."""
     __tablename__ = "login_codes"

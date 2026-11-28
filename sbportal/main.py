@@ -67,9 +67,9 @@ def create_app() -> FastAPI:
         return RedirectResponse("/", status_code=303)
 
     from .routes import (admin, auth_routes, brands, cloud_routes, companies, contacts, coverage, dashboard, events,
-                         followups, groups, projects, spend, tracker, vahan)
+                         followups, groups, projects, spend, tracker, vahan, vault)
     for r in (auth_routes, dashboard, tracker, cloud_routes, contacts, companies, groups, projects, events, followups,
-              brands, coverage, spend, vahan, admin):
+              brands, coverage, spend, vahan, admin, vault):
         app.include_router(r.router)
     app.include_router(contacts.meetings_router)
     app.include_router(projects.docs_router)
